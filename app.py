@@ -1,6 +1,8 @@
 import streamlit as st
 import pandas as pd
 from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
+from sqlalchemy.pool import NullPool
 from datetime import datetime, timedelta, date, timezone
 import calendar
 import io
@@ -18,7 +20,9 @@ try:
         st.stop()
     
     DB_URL = st.secrets["DB_URL"]
-    engine = create_engine(DB_URL)
+    url = make_url(DB_URL)
+    connect_args = {"prepare_threshold": None} if url.get_driver_name() == "psycopg" else {}
+    engine = create_engine(DB_URL, connect_args=connect_args, poolclass=NullPool)
     
     with engine.begin() as conn:
         try:
@@ -38,7 +42,6 @@ except Exception as db_err:
     st.error("### 🛑 Database Connection Critical Failure")
     st.info(f"**Error Details:**\n`{str(db_err)}`")
     st.stop()
-
 # --- 2. Utility Functions & Dynamic Years (HKT Timezone locked) ---
 HKT = timezone(timedelta(hours=8))
 
