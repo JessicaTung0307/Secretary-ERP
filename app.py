@@ -1,6 +1,6 @@
 import streamlit as st
 import pandas as pd
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, text, inspect, Date, DateTime, Boolean, String
 from sqlalchemy.engine import make_url
 from sqlalchemy.pool import NullPool
 from datetime import datetime, timedelta, date, timezone
@@ -42,6 +42,60 @@ except Exception as db_err:
     st.error("### 🛑 Database Connection Critical Failure")
     st.info(f"**Error Details:**\n`{str(db_err)}`")
     st.stop()
+
+DATE_COLS = [
+    "incorp_date", "hk_incorp_date", "br_ref_date", "ar_ref_date", "cessation_date",
+    "nd2a_eff_date", "nd2a_file_date", "nd4_eff_date", "nd4_file_date",
+    "nn6_eff_date", "nn6_file_date", "dissolution_date"
+]
+BOOL_COLS = [
+    "is_hk_registered", "nd2a_download", "nd4_download", "nn6_download"
+]
+
+def _clean_bool(v):
+    if pd.isna(v) or v is None or str(v).strip() == "":
+        return False
+    if isinstance(v, bool):
+        return v
+    return str(v).strip().lower() in ["true", "yes", "y", "1"]
+
+def safe_to_sql(df_in, table_name, engine, if_exists="append"):
+    df_out = df_in.copy()
+    dtype_map = {}
+
+    if if_exists == "append":
+        insp = inspect(engine)
+        if insp.has_table(table_name):
+            db_cols = {c["name"]: c["type"] for c in insp.get_columns(table_name)}
+            df_out = df_out[[c for c in df_out.columns if c in db_cols]]
+            for col in df_out.columns:
+                col_type = db_cols[col]
+                dtype_map[col] = col_type
+                if isinstance(col_type, Date) and not isinstance(col_type, DateTime):
+                    df_out[col] = [to_date(v) for v in df_out[col]]
+                elif isinstance(col_type, DateTime):
+                    df_out[col] = [
+                        datetime.combine(to_date(v), datetime.min.time()) if to_date(v) else None
+                        for v in df_out[col]
+                    ]
+                elif isinstance(col_type, Boolean):
+                    df_out[col] = [_clean_bool(v) for v in df_out[col]]
+                elif isinstance(col_type, String) and col in DATE_COLS:
+                    df_out[col] = [
+                        to_date(v).strftime("%Y-%m-%d") if to_date(v) else None
+                        for v in df_out[col]
+                    ]
+    else:
+        for col in DATE_COLS:
+            if col in df_out.columns:
+                df_out[col] = [to_date(v) for v in df_out[col]]
+                dtype_map[col] = Date()
+        for col in BOOL_COLS:
+            if col in df_out.columns:
+                df_out[col] = [_clean_bool(v) for v in df_out[col]]
+                dtype_map[col] = Boolean()
+
+    df_out.to_sql(table_name, engine, if_exists=if_exists, index=False, dtype=dtype_map or None)
 # --- 2. Utility Functions & Dynamic Years (HKT Timezone locked) ---
 HKT = timezone(timedelta(hours=8))
 
