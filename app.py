@@ -96,6 +96,7 @@ def safe_to_sql(df_in, table_name, engine, if_exists="append"):
                 dtype_map[col] = Boolean()
 
     df_out.to_sql(table_name, engine, if_exists=if_exists, index=False, dtype=dtype_map or None)
+    
 # --- 2. Utility Functions & Dynamic Years (HKT Timezone locked) ---
 HKT = timezone(timedelta(hours=8))
 
