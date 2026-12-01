@@ -43,6 +43,9 @@ except Exception as db_err:
     st.info(f"**Error Details:**\n`{str(db_err)}`")
     st.stop()
 
+# --- 2. Utility Functions & Dynamic Years (HKT Timezone locked) ---
+HKT = timezone(timedelta(hours=8))
+
 DATE_COLS = [
     "incorp_date", "hk_incorp_date", "br_ref_date", "ar_ref_date", "cessation_date",
     "nd2a_eff_date", "nd2a_file_date", "nd4_eff_date", "nd4_file_date",
@@ -51,6 +54,12 @@ DATE_COLS = [
 BOOL_COLS = [
     "is_hk_registered", "nd2a_download", "nd4_download", "nn6_download"
 ]
+
+def to_date(val):
+    try:
+        if pd.isna(val) or val == "" or str(val).strip() == "" or str(val).lower() in ["none", "nat", "nan"]: return None
+        return pd.to_datetime(val).date()
+    except: return None
 
 def _clean_bool(v):
     if pd.isna(v) or v is None or str(v).strip() == "":
@@ -96,15 +105,6 @@ def safe_to_sql(df_in, table_name, engine, if_exists="append"):
                 dtype_map[col] = Boolean()
 
     df_out.to_sql(table_name, engine, if_exists=if_exists, index=False, dtype=dtype_map or None)
-    
-# --- 2. Utility Functions & Dynamic Years (HKT Timezone locked) ---
-HKT = timezone(timedelta(hours=8))
-
-def to_date(val):
-    try:
-        if pd.isna(val) or val == "" or str(val).strip() == "" or str(val).lower() in ["none", "nat", "nan"]: return None
-        return pd.to_datetime(val).date()
-    except: return None
 
 def clean_val(v):
     v = str(v).strip()
@@ -129,6 +129,9 @@ def add_months(dt, months):
     m = (m - 1) % 12 + 1
     d = min(dt.day, calendar.monthrange(y, m)[1])
     return date(y, m, d)
+
+def add_one_month(dt):
+    return add_months(dt, 1)
 
 def calc_agent_deadline(official_dl):
     if not official_dl: return None
@@ -182,8 +185,8 @@ active_years = list(range(2025, current_system_year + 5))
 report_years = [y for y in active_years if y <= current_system_year]
 
 # --- 3. Navigation ---
-st.set_page_config(page_title="Secretary ERP - V239", layout="wide")
-choice = st.sidebar.radio("Navigation (V239)", ["📊 Dashboard", "🏢 Company Register", "⚙️ Group Management", "📤 Data Exchange"])
+st.set_page_config(page_title="Secretary ERP - V240", layout="wide")
+choice = st.sidebar.radio("Navigation (V240)", ["📊 Dashboard", "🏢 Company Register", "⚙️ Group Management", "📤 Data Exchange"])
 
 TEMPLATE_COLS = [
     "client_group", "name_en", "name_ch", "biz_name", "incorp_place", "incorp_place_others", 
@@ -883,7 +886,6 @@ def generate_outstanding_pdf(df, place_title="All Places", hide_client_group=Fal
             return "#00b050"
             
         br_color = get_color(br_val); ar_color = get_color(ar_val); es_color = get_color(es_val)
-        cg_td = "" if hide_client_group else f"<td>{r.get('Client Group', '')}</td>"
         name_en = r.get('Company Name EN', '')
         biz = str(r.get('Business Name', '')).strip()
         if biz and biz not in ['None', 'nan']: name_en += f"<br><span style='font-size: 5pt; color: #7f8c8d; font-weight: normal;'>Business Name: {biz}</span>"
@@ -912,9 +914,6 @@ def generate_inv_excel(df, year, month_disp, place_title="All Places", hide_clie
 
     font_header = Font(name="Arial", size=11, bold=True, color="FFFFFF")
     font_data = Font(name="Arial", size=10)
-    font_red = Font(name="Arial", size=10, color="FF0000", bold=True)
-    font_yellow = Font(name="Arial", size=10, color="FF9900", bold=True)
-    font_green = Font(name="Arial", size=10, color="00B050", bold=True)
     font_grey = Font(name="Arial", size=10, color="7F8C8D", italic=True)
     
     fill_header = PatternFill(start_color="1F497D", end_color="1F497D", fill_type="solid")
@@ -1145,6 +1144,7 @@ def create_zip_excels(df, report_type="All", year=None, month_disp=None, place_t
 if choice == "📊 Dashboard":
     st.header("📊 Compliance Overview")
     df_raw = pd.read_sql("SELECT * FROM companies", engine)
+    orig_db_cols = list(df_raw.columns)
     
     df_raw['branch_code'] = df_raw['branch_code'].fillna('000').astype(str).replace(['', 'None', 'nan', '<NA>'], '000')
     df_raw['biz_name'] = df_raw['biz_name'].fillna('').astype(str).replace(['None', 'nan', '<NA>'], '')
@@ -1189,7 +1189,7 @@ if choice == "📊 Dashboard":
                 y_str = str(y)
                 y_data = comp_rec.get(y_str, {})
                 
-                raw_br_by = str(y_data.get('fee_by', y_data.get('br_paid_by', ''))).strip()
+                raw_br_by = str(y_data.get('br_paid_by', y_data.get('fee_by', ''))).strip()
                 if raw_br_by: br_by = raw_br_by
                 else: br_by = prev_br_by if prev_br_by != 'N/A' else 'Firm'
                 
@@ -1216,7 +1216,7 @@ if choice == "📊 Dashboard":
                 row[f'{y}_afr_fee_by'] = afr_fee_by if is_bvi else hk_ar_fee_by
                 row[f'{y}_es_fee_by'] = es_fee_by
                 
-                br_dt_val = to_date(y_data.get('fee_date', y_data.get('br_date')))
+                br_dt_val = to_date(y_data.get('br_date', y_data.get('fee_date')))
                 afr_fee_dt_val = to_date(y_data.get('afr_fee_date'))
                 hk_ar_fee_dt_val = to_date(y_data.get('hk_ar_fee_date'))
                 ar_dt_val = to_date(y_data.get('ar_date'))
@@ -1285,10 +1285,13 @@ if choice == "📊 Dashboard":
                     c_name = name
                     if has_branch and is_branch: c_name = f"{name} (-{branch_code})"
                     
-                    br_by = str(y_data.get('hk_br_by' if ctype == 'HK' else 'fee_by', y_data.get('br_paid_by', 'Firm')))
+                    if ctype == 'HK':
+                        br_by = str(y_data.get('hk_br_by', 'Firm'))
+                        last_br = to_date(y_data.get('hk_br_date'))
+                    else:
+                        br_by = str(y_data.get('br_paid_by', y_data.get('fee_by', 'Firm')))
+                        last_br = to_date(y_data.get('br_date', y_data.get('fee_date')))
                     if is_branch and cess_date and y >= cess_date.year: br_by = 'N/A'
-                    
-                    last_br = to_date(y_data.get('hk_br_date' if ctype == 'HK' else 'fee_date', y_data.get('br_date')))
                     
                     if ctype == 'HK':
                         afr_fee_by = str(y_data.get('hk_ar_fee_by', 'Firm'))
@@ -1328,9 +1331,10 @@ if choice == "📊 Dashboard":
                     else:
                         if br_ref_raw: br_dl = get_anniv(y, br_ref_raw.month, br_ref_raw.day)
                         else: br_dl = get_anniv(y, b_dt.month, b_dt.day) if b_dt else None
-                        ar_dl = calc_ar_deadline(b_dt, ar_ref_raw, y)
+                        ar_dl = calc_ar_deadline(b_dt, ar_ref_raw, y) if b_dt else None
                         es_dl = None
                     
+                    br_dl_str = "N/A"
                     if is_branch and cess_date and y >= cess_date.year:
                         br_status, br_dl_str = "✅ N/A (Cessed)", "N/A"
                     elif y == incorp_year and calc_place not in ['HK', '']:
@@ -1352,6 +1356,7 @@ if choice == "📊 Dashboard":
                     if br_dl and br_status not in ["✅ N/A (Cessed)", "✅ Exempt (1st Year)", "✅ N/A"]:
                         br_dl_str = br_dl.strftime('%Y/%m/%d')
                     
+                    ar_dl_str = "N/A"
                     if y == incorp_year:
                         ar_status, ar_dl_str = "✅ Exempt (1st Year)", "N/A"
                     elif ar_cr_status == 'Exempt (Dormant)':
@@ -1374,6 +1379,7 @@ if choice == "📊 Dashboard":
                             ar_status = "⏳ Pending"
                         if ar_dl: ar_dl_str = ar_dl.strftime('%Y/%m/%d')
                     
+                    es_dl_str = "N/A"
                     if calc_place not in ['HK', '']:
                         if y == incorp_year:
                             es_status_disp, es_dl_str = "✅ Exempt (1st Year)", "N/A"
@@ -1395,12 +1401,12 @@ if choice == "📊 Dashboard":
                     
                     if br_ref_raw and ar_ref_raw and (br_ref_raw.month != ar_ref_raw.month or br_ref_raw.day != ar_ref_raw.day):
                         anniv_disp = f"BR: {br_ref_raw.strftime('%m/%d')} | AR: {ar_ref_raw.strftime('%m/%d')}"
-                    elif br_ref_raw and not ar_ref_raw and (br_ref_raw.month != b_dt.month or br_ref_raw.day != b_dt.day) if b_dt else False:
+                    elif br_ref_raw and not ar_ref_raw and b_dt and (br_ref_raw.month != b_dt.month or br_ref_raw.day != b_dt.day):
                         anniv_disp = f"BR: {br_ref_raw.strftime('%m/%d')} | AR: {b_dt.strftime('%m/%d')}"
-                    elif not br_ref_raw and ar_ref_raw and (base_date.month != ar_ref_raw.month or base_date.day != ar_ref_raw.day) if b_dt else False:
-                        anniv_disp = f"BR: {base_date.strftime('%m/%d')} | AR: {ar_ref_raw.strftime('%m/%d')}"
+                    elif not br_ref_raw and ar_ref_raw and b_dt and (b_dt.month != ar_ref_raw.month or b_dt.day != ar_ref_raw.day):
+                        anniv_disp = f"BR: {b_dt.strftime('%m/%d')} | AR: {ar_ref_raw.strftime('%m/%d')}"
                     else:
-                        anniv_disp = base_date.strftime('%m/%d') if b_dt else "N/A"
+                        anniv_disp = b_dt.strftime('%m/%d') if b_dt else "N/A"
                             
                     is_alert = False
                     alert_triggers = ["Overdue", "Due Soon", "Processing", "Returned"]
@@ -1473,13 +1479,13 @@ if choice == "📊 Dashboard":
             df_raw = df_raw.sort_values(by=sort_cols, na_position='last')
             
             t1, t2, t3, t4, t5 = st.columns([2, 2, 2, 2, 4])
-            filter_g = t1.selectbox("🔍 Filter Group", ["All Groups"] + sorted_groups, key="t1_g_v239")
-            target_year_disp = t2.selectbox("📅 Display Target Year", active_years, index=active_years.index(current_system_year), key="t1_y_v239")
+            filter_g = t1.selectbox("🔍 Filter Group", ["All Groups"] + sorted_groups, key="t1_g_v240")
+            target_year_disp = t2.selectbox("📅 Display Target Year", active_years, index=active_years.index(current_system_year), key="t1_y_v240")
             
-            if t3.button("🔄 Refresh", key="t1_r_v239"): st.rerun()
-            if 'sel_v239' not in st.session_state: st.session_state.sel_v239 = False
-            if t4.button("✅ Select All", key="t1_sa_v239"): st.session_state.sel_v239 = True; st.rerun()
-            if t5.button("🧹 Clear All", key="t1_ca_v239"): st.session_state.sel_v239 = False; st.rerun()
+            if t3.button("🔄 Refresh", key="t1_r_v240"): st.rerun()
+            if 'sel_v240' not in st.session_state: st.session_state.sel_v240 = False
+            if t4.button("✅ Select All", key="t1_sa_v240"): st.session_state.sel_v240 = True; st.rerun()
+            if t5.button("🧹 Clear All", key="t1_ca_v240"): st.session_state.sel_v240 = False; st.rerun()
             
             disp_years = [target_year_disp - 1, target_year_disp, target_year_disp + 1]
             
@@ -1533,7 +1539,7 @@ if choice == "📊 Dashboard":
                     dyn_rename_dict[f"{y}_es_status"] = f"{y} ES Status"
                 df_display.rename(columns=dyn_rename_dict, inplace=True)
                 
-                df_display.insert(0, "Select", st.session_state.sel_v239)
+                df_display.insert(0, "Select", st.session_state.sel_v240)
                 
                 s = df_display["Company Name EN"].astype(str)
                 df_display.index = s + s.groupby(s).cumcount().map(lambda x: '\u200B' * x)
@@ -1569,10 +1575,10 @@ if choice == "📊 Dashboard":
                     column_config=col_cfg,
                     disabled=disabled_cols,
                     use_container_width=True,
-                    key="dash_v239"
+                    key="dash_v240"
                 )
                 
-                if st.button("💾 Save Batch Edits", key="btn_save_grid_v239"):
+                if st.button("💾 Save Batch Edits", key="btn_save_grid_v240"):
                     try:
                         with engine.begin() as conn:
                             for c_name_idx, r in edit_df.iterrows():
@@ -1583,9 +1589,6 @@ if choice == "📊 Dashboard":
                                     c_n = c_n[:-len(suffix)]
                                 
                                 row_info = df_raw[(df_raw['name_en'] == c_n) & (df_raw['branch_code'] == b_code)].iloc[0]
-                                
-                                comp_name_safe = str(row_info['name_en']).replace("'", "''")
-                                branch_safe = str(row_info['branch_code']).replace("'", "''")
                                 
                                 base_dt = get_base_date(row_info)
                                 inc_yr = base_dt.year if base_dt else None
@@ -1624,14 +1627,14 @@ if choice == "📊 Dashboard":
                                         es_fee_date_val = r.get(f'{y} ES Fee Paid Date')
                                         es_date_val = r.get(f'{y} ES Filed Date')
                                     else:
-                                        raw_br_by = str(db_y_data.get('fee_by', db_y_data.get('br_paid_by', ''))).strip()
+                                        raw_br_by = str(db_y_data.get('br_paid_by', db_y_data.get('fee_by', ''))).strip()
                                         raw_afr = str(db_y_data.get('afr_fee_by', '')).strip() if is_bvi else str(db_y_data.get('hk_ar_fee_by', '')).strip()
                                         raw_es = str(db_y_data.get('es_fee_by', '')).strip()
                                         
                                         in_ar_cr = str(db_y_data.get('ar_cr_status', 'Pending')).strip()
                                         in_es_st = str(db_y_data.get('es_status', 'Pending')).strip()
                                         
-                                        br_date_val = db_y_data.get('fee_date', db_y_data.get('br_date'))
+                                        br_date_val = db_y_data.get('br_date', db_y_data.get('fee_date'))
                                         afr_fee_date_val = db_y_data.get('afr_fee_date') if is_bvi else db_y_data.get('hk_ar_fee_date')
                                         ar_date_val = db_y_data.get('ar_date')
                                         es_fee_date_val = db_y_data.get('es_fee_date')
@@ -1705,14 +1708,19 @@ if choice == "📊 Dashboard":
                                         "hk_inv_status": hk_inv_st_pres,
                                         "hk_inv_no": hk_inv_no_pres,
                                         "es_inv_status": es_inv_st_pres,
-                                        "es_inv_no": es_inv_no_pres
+                                        "es_inv_no": es_inv_no_pres,
+                                        "hk_agent_dl": db_y_data.get('hk_agent_dl', ''),
+                                        "agent_dl": db_y_data.get('agent_dl', ''),
+                                        "es_agent_dl": db_y_data.get('es_agent_dl', '')
                                     }
-                                json_str = json.dumps(comp_dict).replace("'", "''")
-                                rem_str = str(r.get('Remark', '')).replace("'", "''")
+                                json_str = json.dumps(comp_dict)
+                                rem_str = str(r.get('Remark', ''))
                                 if rem_str == 'None': rem_str = ""
                                 
-                                sql = f"UPDATE companies SET compliance_records = '{json_str}', remark = '{rem_str}' WHERE name_en = '{comp_name_safe}' AND branch_code = '{branch_safe}'"
-                                conn.execute(text(sql))
+                                conn.execute(
+                                    text("UPDATE companies SET compliance_records = :rec, remark = :rem WHERE name_en = :n AND branch_code = :b"),
+                                    {"rec": json_str, "rem": rem_str, "n": str(row_info['name_en']), "b": str(row_info['branch_code'])}
+                                )
                         st.success("✅ Changes saved successfully!")
                         st.rerun()
                     except Exception as e:
@@ -1752,10 +1760,10 @@ if choice == "📊 Dashboard":
                             "📄 External Export - Excel (No Group)"
                         ],
                         label_visibility="collapsed",
-                        key="sel_exp1_v239"
+                        key="sel_exp1_v240"
                     )
                     
-                    if c_act2.button("🚀 Generate Report", use_container_width=True, key="btn_gen1_v239"):
+                    if c_act2.button("🚀 Generate Report", use_container_width=True, key="btn_gen1_v240"):
                         with st.spinner("Generating... Please wait..."):
                             now_d = datetime.now(HKT).strftime('%Y%m%d')
                             if "Internal Export - PDF" in exp_opt1:
@@ -1791,15 +1799,15 @@ if choice == "📊 Dashboard":
                             mime=st.session_state.ex_mime1,
                             type="primary", 
                             use_container_width=True, 
-                            key="btn_dl1_v239"
+                            key="btn_dl1_v240"
                         )
                         
                     st.write("---")
                     with st.popover("🧨 BATCH DELETE"):
                         st.error("🛑 DANGER ZONE")
-                        conf_b = st.text_input("Type DELETE", key="batch_del_v239")
-                        if st.button("Confirm Batch Delete", disabled=(conf_b != "DELETE"), key="btn_batch_del_v239"):
-                            df_raw[~mask].to_sql('companies', engine, if_exists='replace', index=False)
+                        conf_b = st.text_input("Type DELETE", key="batch_del_v240")
+                        if st.button("Confirm Batch Delete", disabled=(conf_b != "DELETE"), key="btn_batch_del_v240"):
+                            safe_to_sql(df_raw.loc[~mask, orig_db_cols], 'companies', engine, if_exists='replace')
                             st.rerun()
             else:
                 st.info("No records match the current filter.")
@@ -1810,10 +1818,10 @@ if choice == "📊 Dashboard":
                 df_alerts = df_alerts.sort_values(by=['Client Group', 'real_name', 'branch_code_raw', 'clone_type', 'Year'], na_position='last')
                 
                 ta1, ta1_2, ta2, ta3, ta4 = st.columns([2, 2, 2, 2, 4])
-                filter_alert_g = ta1.selectbox("🔍 Filter Group", ["All Groups"] + sorted_groups, key="filter_alert_g_v239")
-                filter_place = ta1_2.selectbox("🌍 Filter Place", ["All Places", "HK", "BVI", "Cayman Island", "Others"], key="filter_place_v239")
+                filter_alert_g = ta1.selectbox("🔍 Filter Group", ["All Groups"] + sorted_groups, key="filter_alert_g_v240")
+                filter_place = ta1_2.selectbox("🌍 Filter Place", ["All Places", "HK", "BVI", "Cayman Island", "Others"], key="filter_place_v240")
                 
-                if ta2.button("🔄 Refresh", key="ref_alert_v239"): st.rerun()
+                if ta2.button("🔄 Refresh", key="ref_alert_v240"): st.rerun()
                 
                 df_alerts_filtered = df_alerts
                 if filter_alert_g != "All Groups":
@@ -1825,9 +1833,9 @@ if choice == "📊 Dashboard":
                     else:
                         df_alerts_filtered = df_alerts_filtered[df_alerts_filtered['Incorp Place'] == filter_place]
                 
-                if 'sel_alert_v239' not in st.session_state: st.session_state.sel_alert_v239 = False
-                if ta3.button("✅ Select All", key="sel_all_alert_v239"): st.session_state.sel_alert_v239 = True; st.rerun()
-                if ta4.button("🧹 Clear All", key="clr_all_alert_v239"): st.session_state.sel_alert_v239 = False; st.rerun()
+                if 'sel_alert_v240' not in st.session_state: st.session_state.sel_alert_v240 = False
+                if ta3.button("✅ Select All", key="sel_all_alert_v240"): st.session_state.sel_alert_v240 = True; st.rerun()
+                if ta4.button("🧹 Clear All", key="clr_all_alert_v240"): st.session_state.sel_alert_v240 = False; st.rerun()
                 
                 base_alert_cols = ["Company Name EN", "Company Name CH", "Business Name", "Client Group", "Incorp Place", "Year", "Anniversary (MM/DD)", "Reg No. (BR/CI)", "Fee Paid By", "Fee Paid Date", "Fee Deadline", "Fee Status"]
                 
@@ -1841,7 +1849,7 @@ if choice == "📊 Dashboard":
                 df_alerts_display = df_alerts_filtered[alert_cols_order].copy()
                 
                 if not df_alerts_display.empty:
-                    df_alerts_display.insert(0, "Select", st.session_state.sel_alert_v239)
+                    df_alerts_display.insert(0, "Select", st.session_state.sel_alert_v240)
                     
                     s2 = df_alerts_display["Company Name EN"].astype(str)
                     df_alerts_display.index = s2 + s2.groupby(s2).cumcount().map(lambda x: '\u200B' * x)
@@ -1860,14 +1868,13 @@ if choice == "📊 Dashboard":
                         }, 
                         use_container_width=True,
                         disabled=[c for c in df_alerts_display.columns if c != "Select"],
-                        key="alert_grid_v239"
+                        key="alert_grid_v240"
                     )
                     
                     selected_alerts = df_alerts_display[alert_edit["Select"] == True]
                     sel_alert_tuples = []
                     for c_n_idx, r in selected_alerts.iterrows():
-                        c_n = str(c_n_idx).replace('\u200B', '')
-                        sel_alert_tuples.append((c_n, r['branch_code_raw'], r['clone_type']))
+                        sel_alert_tuples.append((str(r['real_name']).strip(), str(r['branch_code_raw']).strip(), str(r['clone_type']).strip()))
                         
                     def match_alert_selected(r):
                         name = str(r['real_name']).strip()
@@ -1897,10 +1904,10 @@ if choice == "📊 Dashboard":
                                 "📄 External Export - Excel (No Group)"
                             ],
                             label_visibility="collapsed",
-                            key="sel_exp2_v239"
+                            key="sel_exp2_v240"
                         )
                         
-                        if ca2.button("🚀 Generate Report", use_container_width=True, key="btn_gen2_v239"):
+                        if ca2.button("🚀 Generate Report", use_container_width=True, key="btn_gen2_v240"):
                             with st.spinner("Generating... Please wait..."):
                                 now_d = datetime.now(HKT).strftime('%Y%m%d')
                                 if "Internal Export - PDF" in exp_opt2:
@@ -1936,7 +1943,7 @@ if choice == "📊 Dashboard":
                                 mime=st.session_state.ex_mime2,
                                 type="primary", 
                                 use_container_width=True, 
-                                key="btn_dl2_v239"
+                                key="btn_dl2_v240"
                             )
                     else:
                         st.info("💡 Select checkboxes to export specific companies.")
@@ -1947,24 +1954,24 @@ if choice == "📊 Dashboard":
                 
         with tab3:
             ti_row1 = st.columns([2, 2, 2, 2])
-            filter_inv_g = ti_row1[0].selectbox("🔍 Filter Group", ["All Groups"] + sorted_groups, key="filter_inv_g_v239")
-            filter_inv_place = ti_row1[1].selectbox("🌍 Filter Place", ["All Places", "HK", "BVI", "Cayman Island", "Others"], key="filter_inv_place_v239")
-            target_year = ti_row1[2].selectbox("📅 Target Year", active_years, index=active_years.index(current_system_year), key="inv_year_v239")
-            inv_st_filter = ti_row1[3].selectbox("🔍 Status Filter", ["All Status", "Action Required (Pending)", "Accumulate Only", "Completed (Billed / Paid)", "Skipped / Exempt (N/A)"], index=1, key="inv_st_filter_v239")
+            filter_inv_g = ti_row1[0].selectbox("🔍 Filter Group", ["All Groups"] + sorted_groups, key="filter_inv_g_v240")
+            filter_inv_place = ti_row1[1].selectbox("🌍 Filter Place", ["All Places", "HK", "BVI", "Cayman Island", "Others"], key="filter_inv_place_v240")
+            target_year = ti_row1[2].selectbox("📅 Target Year", active_years, index=active_years.index(current_system_year), key="inv_year_v240")
+            inv_st_filter = ti_row1[3].selectbox("🔍 Status Filter", ["All Status", "Action Required (Pending)", "Accumulate Only", "Completed (Billed / Paid)", "Skipped / Exempt (N/A)"], index=1, key="inv_st_filter_v240")
             
             ti_row2 = st.columns([2.5, 1.5, 1.5, 3])
-            inv_item_filter = ti_row2[0].selectbox("🏷️ Billing Item Filter", ["All Items", "1st Year Incorp", "AR & BR", "AR Only", "Gov Fee & AFR", "Gov Fee / Itemized", "ES Filing", "Branch Renewal", "Cessed / N/A"], index=0, key="inv_item_filter_v239")
-            start_month = ti_row2[1].selectbox("📆 Target Deadline Month (From)", range(1, 13), index=0, key="inv_start_m_v239")
-            end_month = ti_row2[2].selectbox("📆 Target Deadline Month (To)", range(1, 13), index=11, key="inv_end_m_v239")
-            show_all_unbilled = ti_row2[3].checkbox("✔️ 顯示該年所有未開單 (Show All Unbilled for the Year)", value=False, key="show_all_unbilled_v239", help="Tick this to ignore the month filter and show all unbilled items for the selected Target Year.")
+            inv_item_filter = ti_row2[0].selectbox("🏷️ Billing Item Filter", ["All Items", "1st Year Incorp", "AR & BR", "AR Only", "Gov Fee & AFR", "Gov Fee / Itemized", "ES Filing", "Branch Renewal", "Cessed / N/A"], index=0, key="inv_item_filter_v240")
+            start_month = ti_row2[1].selectbox("📆 Target Deadline Month (From)", range(1, 13), index=0, key="inv_start_m_v240")
+            end_month = ti_row2[2].selectbox("📆 Target Deadline Month (To)", range(1, 13), index=11, key="inv_end_m_v240")
+            show_all_unbilled = ti_row2[3].checkbox("✔️ 顯示該年所有未開單 (Show All Unbilled for the Year)", value=False, key="show_all_unbilled_v240", help="Tick this to ignore the month filter and show all unbilled items for the selected Target Year.")
             month_str = f"{start_month}-{end_month}" if start_month != end_month else str(start_month)
             if show_all_unbilled: month_str = "All Unbilled"
             
             ti_row3 = st.columns([1, 1, 1, 5])
-            if ti_row3[0].button("🔄 Refresh", key="ref_inv_v239"): st.rerun()
-            if 'sel_inv_v239' not in st.session_state: st.session_state.sel_inv_v239 = False
-            if ti_row3[1].button("✅ Select All", key="sel_all_inv_v239"): st.session_state.sel_inv_v239 = True; st.rerun()
-            if ti_row3[2].button("🧹 Clear All", key="clr_all_inv_v239"): st.session_state.sel_inv_v239 = False; st.rerun()
+            if ti_row3[0].button("🔄 Refresh", key="ref_inv_v240"): st.rerun()
+            if 'sel_inv_v240' not in st.session_state: st.session_state.sel_inv_v240 = False
+            if ti_row3[1].button("✅ Select All", key="sel_all_inv_v240"): st.session_state.sel_inv_v240 = True; st.rerun()
+            if ti_row3[2].button("🧹 Clear All", key="clr_all_inv_v240"): st.session_state.sel_inv_v240 = False; st.rerun()
             
             st.write("---")
             
@@ -1995,6 +2002,7 @@ if choice == "📊 Dashboard":
                 biz_name = str(row.get('biz_name', '')).strip()
                 branch_code = str(row.get('branch_code', '000')).strip()
                 is_branch = branch_code != '000'
+                has_branch = name in companies_with_branches
                 cess_date = to_date(row.get('cessation_date'))
                 agent_name = str(row.get('agent', 'Firm'))
                 
@@ -2026,12 +2034,13 @@ if choice == "📊 Dashboard":
                     c_name = name
                     if has_branch and is_branch: c_name = f"{name} (-{branch_code})"
                     
-                    # V239: 100% 絕對隔離變數讀取
                     if ctype == 'HK':
                         if is_hybrid: br_by = str(yr_data.get('hk_br_by', 'Firm'))
                         else: br_by = str(yr_data.get('br_paid_by', 'Firm'))
+                    elif ctype == 'OS_ES':
+                        br_by = str(yr_data.get('es_fee_by', yr_data.get('br_paid_by', 'Firm')))
                     else:
-                        br_by = str(yr_data.get('fee_by', yr_data.get('br_paid_by', 'Firm')))
+                        br_by = str(yr_data.get('br_paid_by', yr_data.get('fee_by', 'Firm')))
                         
                     if is_branch and cess_date and target_year >= cess_date.year: br_by = 'N/A'
                     
@@ -2040,7 +2049,7 @@ if choice == "📊 Dashboard":
                         hk_dt = to_date(row.get('hk_incorp_date')) if is_hybrid else base_date
                         if br_ref_raw: br_dl = get_anniv(target_year, br_ref_raw.month, br_ref_raw.day)
                         else: br_dl = get_anniv(target_year, hk_dt.month, hk_dt.day) if hk_dt else None
-                        ar_dl = calc_ar_deadline(hk_dt, ar_ref_raw, target_year)
+                        ar_dl = calc_ar_deadline(hk_dt, ar_ref_raw, target_year) if hk_dt else None
                         official_dl = br_dl
                         
                         inv_st = yr_data.get('hk_inv_status', '⏳ Pending')
@@ -2066,7 +2075,6 @@ if choice == "📊 Dashboard":
                     else:
                         agent_dl_val = calc_agent_deadline(official_dl)
                         
-                    # V239: 廢除 3 個月黑盒算式，月份 Filter 直指目標 Deadline 月份！
                     inv_targets = []
                     if ctype == 'HK':
                         if official_dl: inv_targets.append(official_dl.month)
@@ -2141,7 +2149,7 @@ if choice == "📊 Dashboard":
                     elif not br_ref_raw and ar_ref_raw and (base_date.month != ar_ref_raw.month or base_date.day != ar_ref_raw.day):
                         anniv_disp = f"BR: {base_date.strftime('%m/%d')} | AR: {ar_ref_raw.strftime('%m/%d')}"
                     else:
-                        anniv_disp = base_date.strftime('%m/%d') if b_dt else "N/A"
+                        anniv_disp = base_date.strftime('%m/%d')
                         
                     inv_records.append({
                         "Client Group": group,
@@ -2183,7 +2191,7 @@ if choice == "📊 Dashboard":
                 df_inv_display = df_inv[inv_cols_order].copy()
                 
                 if not df_inv_display.empty:
-                    df_inv_display.insert(0, "Select", st.session_state.sel_inv_v239)
+                    df_inv_display.insert(0, "Select", st.session_state.sel_inv_v240)
                     
                     s3 = df_inv_display["Company Name EN"].astype(str)
                     df_inv_display.index = s3 + s3.groupby(s3).cumcount().map(lambda x: '\u200B' * x)
@@ -2194,12 +2202,11 @@ if choice == "📊 Dashboard":
                     
                     st.markdown("#### 📦 Bulk Update Selected Invoices")
                     b_col1, b_col2, b_col3, b_col4 = st.columns([2, 1, 2, 2])
-                    bulk_st = b_col1.selectbox("New Status:", ["(No Change)", "⏳ Pending", "🧾 Billed", "💰 Paid", "📦 Accumulate", "⚪ N/A"], key="bulk_st_v239")
-                    upd_no = b_col2.checkbox("Update Inv No.?", value=False, key="upd_no_v239")
-                    bulk_no = b_col3.text_input("New Invoice No.:", disabled=not upd_no, key="bulk_no_v239", placeholder="Leave blank to clear")
+                    bulk_st = b_col1.selectbox("New Status:", ["(No Change)", "⏳ Pending", "🧾 Billed", "💰 Paid", "📦 Accumulate", "⚪ N/A"], key="bulk_st_v240")
+                    upd_no = b_col2.checkbox("Update Inv No.?", value=False, key="upd_no_v240")
+                    bulk_no = b_col3.text_input("New Invoice No.:", disabled=not upd_no, key="bulk_no_v240", placeholder="Leave blank to clear")
                     apply_bulk = b_col4.button("🚀 Apply Bulk Update", use_container_width=True, type="primary")
                     
-                    # V239: 解鎖 Fee Paid By 畀你直接喺表度改！
                     inv_edit = st.data_editor(
                         df_inv_display,
                         column_config={
@@ -2214,7 +2221,7 @@ if choice == "📊 Dashboard":
                         }, 
                         use_container_width=True,
                         disabled=[c for c in df_inv_display.columns if c not in ["Select", "Fee Paid By", "Agent Deadline", "Invoice Status", "Invoice No."]],
-                        key="inv_grid_v239"
+                        key="inv_grid_v240"
                     )
                     
                     if apply_bulk:
@@ -2267,11 +2274,10 @@ if choice == "📊 Dashboard":
                                         comp_dict[target_y] = yr_data
                                         
                                     for (c_n, b_code), final_comp_dict in companies_to_update.items():
-                                        comp_name_safe = c_n.replace("'", "''")
-                                        branch_safe = b_code.replace("'", "''")
-                                        json_str = json.dumps(final_comp_dict).replace("'", "''")
-                                        sql = f"UPDATE companies SET compliance_records = '{json_str}' WHERE name_en = '{comp_name_safe}' AND branch_code = '{branch_safe}'"
-                                        conn.execute(text(sql))
+                                        conn.execute(
+                                            text("UPDATE companies SET compliance_records = :rec WHERE name_en = :n AND branch_code = :b"),
+                                            {"rec": json.dumps(final_comp_dict), "n": c_n, "b": b_code}
+                                        )
                                         
                                 st.success(f"✅ {len(selected_rows)} records successfully bulk updated!")
                                 st.rerun()
@@ -2280,1207 +2286,4 @@ if choice == "📊 Dashboard":
                         else:
                             st.warning("⚠️ Please check the 'Select' box for at least one row.")
                     
-                    if st.button("💾 Save Manual Inline Edits", key="btn_save_inv_v239", type="primary"):
-                        try:
-                            with engine.begin() as conn:
-                                companies_to_update = {}
-                                
-                                for c_n_idx, r in inv_edit.iterrows():
-                                    b_code = str(r['branch_code_raw'])
-                                    c_n = str(r['real_name'])
-                                    ctype = str(r['clone_type'])
-                                    target_y = str(r['Year'])
-                                    
-                                    new_st = str(r['Invoice Status']).strip()
-                                    new_no = str(r['Invoice No.']).strip()
-                                    if new_no == 'None': new_no = ""
-                                    
-                                    new_agent_dl_raw = r.get('Agent Deadline')
-                                    if pd.isna(new_agent_dl_raw) or new_agent_dl_raw is None or str(new_agent_dl_raw).strip() == 'NaT':
-                                        new_agent_dl = ""
-                                    elif isinstance(new_agent_dl_raw, (date, datetime)):
-                                        new_agent_dl = new_agent_dl_raw.strftime('%Y-%m-%d')
-                                    else:
-                                        new_agent_dl = str(new_agent_dl_raw).strip()
-                                        
-                                    # V239: 捕捉手動 Update Fee Paid By
-                                    new_fee_by_val = str(r.get('Fee Paid By', '')).strip()
-                                    
-                                    comp_key = (c_n, b_code)
-                                    if comp_key not in companies_to_update:
-                                        row_info = df_raw[(df_raw['name_en'] == c_n) & (df_raw['branch_code'] == b_code)].iloc[0]
-                                        try: comp_dict = json.loads(row_info.get('compliance_records', '{}'))
-                                        except: comp_dict = {}
-                                        if not isinstance(comp_dict, dict): comp_dict = {}
-                                        companies_to_update[comp_key] = comp_dict
-                                        
-                                    comp_dict = companies_to_update[comp_key]
-                                    yr_data = comp_dict.get(target_y, {})
-                                    
-                                    if ctype == 'HK':
-                                        yr_data['hk_inv_status'] = new_st
-                                        yr_data['hk_inv_no'] = new_no
-                                        yr_data['hk_agent_dl'] = new_agent_dl
-                                        is_hybrid = str(row_info['incorp_place']) not in ['HK', '']
-                                        if new_fee_by_val and new_fee_by_val != 'None':
-                                            if is_hybrid: yr_data['hk_br_by'] = new_fee_by_val
-                                            else: yr_data['br_paid_by'] = new_fee_by_val
-                                    elif ctype == 'OS_ES':
-                                        yr_data['es_inv_status'] = new_st
-                                        yr_data['es_inv_no'] = new_no
-                                        yr_data['es_agent_dl'] = new_agent_dl
-                                        if new_fee_by_val and new_fee_by_val != 'None':
-                                            yr_data['es_fee_by'] = new_fee_by_val
-                                    else:
-                                        yr_data['inv_status'] = new_st
-                                        yr_data['inv_no'] = new_no
-                                        yr_data['agent_dl'] = new_agent_dl
-                                        if new_fee_by_val and new_fee_by_val != 'None':
-                                            yr_data['fee_by'] = new_fee_by_val
-                                            yr_data['br_paid_by'] = new_fee_by_val
-                                        
-                                    comp_dict[target_y] = yr_data
-                                    
-                                for (c_n, b_code), final_comp_dict in companies_to_update.items():
-                                    comp_name_safe = c_n.replace("'", "''")
-                                    branch_safe = b_code.replace("'", "''")
-                                    json_str = json.dumps(final_comp_dict).replace("'", "''")
-                                    sql = f"UPDATE companies SET compliance_records = '{json_str}' WHERE name_en = '{comp_name_safe}' AND branch_code = '{branch_safe}'"
-                                    conn.execute(text(sql))
-                                    
-                            st.success("✅ Inline Updates Saved Successfully!")
-                            st.rerun()
-                        except Exception as e:
-                            st.error(f"❌ Save failed: {e}")
-                    
-                    st.write("---")
-                    selected_inv = df_inv_display[inv_edit["Select"] == True]
-                    sel_inv_tuples = []
-                    for c_n_idx, r in selected_inv.iterrows():
-                        c_n = str(c_n_idx).replace('\u200B', '')
-                        sel_inv_tuples.append((c_n, r['branch_code_raw'], r['clone_type']))
-                        
-                    def match_inv_selected(r):
-                        name = str(r['real_name']).strip()
-                        bcode = str(r['branch_code_raw']).strip()
-                        ctype = str(r['clone_type']).strip()
-                        return (name, bcode, ctype) in sel_inv_tuples
-                        
-                    export_target_inv = df_inv[df_inv.apply(match_inv_selected, axis=1)]
-                    
-                    if len(export_target_inv) > 0:
-                        export_cols = [c for c in inv_cols_order if c not in ['branch_code_raw', 'real_name', 'clone_type']]
-                        export_target_inv = export_target_inv[export_cols]
-                    else: export_target_inv = None
-                    
-                    if export_target_inv is not None:
-                        st.info(f"✅ **{len(export_target_inv)}** records selected for export.")
-                        
-                        ci1, ci2, ci3 = st.columns([4, 2, 2])
-                        exp_opt3 = ci1.selectbox(
-                            "📤 Select Export Format",
-                            [
-                                "🏢 Internal Export - PDF (Combined)",
-                                "🏢 Internal Export - Excel (Combined)",
-                                "🤝 Client Export - ZIP (PDFs by Group)",
-                                "🤝 Client Export - ZIP (Excels by Group)",
-                                "📄 External Export - PDF (No Group)",
-                                "📄 External Export - Excel (No Group)"
-                            ],
-                            label_visibility="collapsed",
-                            key="sel_exp3_v239"
-                        )
-                        
-                        if ci2.button("🚀 Generate Report", use_container_width=True, key="btn_gen3_v239"):
-                            with st.spinner("Generating... Please wait..."):
-                                now_d = datetime.now(HKT).strftime('%Y%m%d')
-                                if "Internal Export - PDF" in exp_opt3:
-                                    st.session_state.ex_data3 = generate_inv_pdf(export_target_inv, str(target_year), month_str, filter_inv_place)
-                                    st.session_state.ex_name3 = f"Invoicing_{filter_inv_place}_{target_year}_{month_str}_{now_d}.pdf"
-                                    st.session_state.ex_mime3 = "application/pdf"
-                                elif "Internal Export - Excel" in exp_opt3:
-                                    st.session_state.ex_data3 = generate_inv_excel(export_target_inv, str(target_year), month_str, filter_inv_place)
-                                    st.session_state.ex_name3 = f"Invoicing_{filter_inv_place}_{target_year}_{month_str}_{now_d}.xlsx"
-                                    st.session_state.ex_mime3 = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                                elif "Client Export - ZIP (PDFs" in exp_opt3:
-                                    st.session_state.ex_data3 = create_zip_pdfs(export_target_inv, "Invoicing", str(target_year), month_str, filter_inv_place)
-                                    st.session_state.ex_name3 = f"Invoicing_{filter_inv_place}_PDF_{target_year}_{month_str}_{now_d}.zip"
-                                    st.session_state.ex_mime3 = "application/zip"
-                                elif "Client Export - ZIP (Excels" in exp_opt3:
-                                    st.session_state.ex_data3 = create_zip_excels(export_target_inv, "Invoicing", str(target_year), month_str, filter_inv_place)
-                                    st.session_state.ex_name3 = f"Invoicing_{filter_inv_place}_Excel_{target_year}_{month_str}_{now_d}.zip"
-                                    st.session_state.ex_mime3 = "application/zip"
-                                elif "External Export - PDF" in exp_opt3:
-                                    st.session_state.ex_data3 = generate_inv_pdf(export_target_inv, str(target_year), month_str, filter_inv_place, hide_client_group=True)
-                                    st.session_state.ex_name3 = f"Invoicing_External_{filter_inv_place}_{target_year}_{month_str}_{now_d}.pdf"
-                                    st.session_state.ex_mime3 = "application/pdf"
-                                elif "External Export - Excel" in exp_opt3:
-                                    st.session_state.ex_data3 = generate_inv_excel(export_target_inv, str(target_year), month_str, filter_inv_place, hide_client_group=True)
-                                    st.session_state.ex_name3 = f"Invoicing_External_{filter_inv_place}_{target_year}_{month_str}_{now_d}.xlsx"
-                                    st.session_state.ex_mime3 = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-
-                        if 'ex_data3' in st.session_state:
-                            ci3.download_button(
-                                "📥 Click to Download", 
-                                data=st.session_state.ex_data3, 
-                                file_name=st.session_state.ex_name3, 
-                                mime=st.session_state.ex_mime3,
-                                type="primary", 
-                                use_container_width=True, 
-                                key="btn_dl3_v239"
-                            )
-                    else:
-                        st.info("💡 Select checkboxes to export specific companies.")
-                else:
-                    st.info("No records match the current filter.")
-            else:
-                st.success("🎉 No companies found for this invoicing period.")
-                
-    else: st.info("No records found.")
-
-# --- 6. Company Register ---
-elif choice == "🏢 Company Register":
-    st.title("🏢 Company Records Management")
-    mode = st.radio("Mode", ["🆕 Add New", "✏️ Edit Existing", "📋 Copy Existing"], horizontal=True)
-    df_all = pd.read_sql("SELECT * FROM companies", engine)
-    
-    df_all['branch_code'] = df_all['branch_code'].fillna('000').astype(str).replace(['', 'None', 'nan', '<NA>'], '000')
-    df_all['biz_name'] = df_all['biz_name'].fillna('').astype(str).replace(['None', 'nan', '<NA>'], '')
-    
-    groups = pd.read_sql("SELECT group_name FROM client_groups", engine)['group_name'].tolist()
-    sorted_groups = sorted([g for g in groups if isinstance(g, str)])
-    MIN_DATE = datetime(1900, 1, 1)
-
-    d = {'cg': "", 'en': "", 'ch': "", 'biz_name': "", 'br_ref_date': None, 'ar_ref_date': None, 'cessation_date': None, 'place': "", 'p_oth': "", 'idate': None, 'ci': "", 'is_hk_reg': False, 'hk_idate': None, 'hk_ci': "", 'br': "", 'type': "", 'ra': "", 'ca': "", 'rl': "", 'sl': "", 'cl': "", 'agent': 'Firm', 'year_end': '12/31', 'billing_mode': 'All-in Package', 'n2e': None, 'n2f': None, 'n2d': False, 'n4e': None, 'n4f': None, 'n4d': False, 'nn6_e': None, 'nn6_f': None, 'nn6_d': False, 'dis': None, 'rem': "", 'comp_rec_dict': {}}
-    target_name = None
-    
-    if mode in ["✏️ Edit Existing", "📋 Copy Existing"] and not df_all.empty:
-        head_offices = df_all[df_all['branch_code'] == '000']
-        sorted_companies = sorted(head_offices['name_en'].unique().tolist())
-        
-        target_name = st.selectbox("Select Record (Head Office)", [""] + sorted_companies)
-        if target_name != "":
-            row = head_offices[head_offices['name_en'] == target_name].iloc[0]
-            comp_rec = row.get('compliance_records')
-            try: comp_rec = json.loads(comp_rec) if isinstance(comp_rec, str) else {}
-            except: comp_rec = {}
-            if not isinstance(comp_rec, dict): comp_rec = {}
-            
-            rem_val = str(row.get('remark', ''))
-            if rem_val == 'None': rem_val = ""
-            
-            raw_co_type = str(row.get('co_type', '')).strip()
-            if raw_co_type.lower() in ['none', 'nan', '<na>', 'nat', 'null', '']: 
-                raw_co_type = ""
-            type_options_ref = ["", "Private Company", "Public Company", "Guarantee", "Individual Business", "Non-Hong Kong Company"]
-            if raw_co_type and raw_co_type not in type_options_ref:
-                raw_lower = raw_co_type.lower()
-                if "private" in raw_lower: raw_co_type = "Private Company"
-                elif "public" in raw_lower: raw_co_type = "Public Company"
-                elif "guarantee" in raw_lower: raw_co_type = "Guarantee"
-                elif "individual" in raw_lower or "sole" in raw_lower: raw_co_type = "Individual Business"
-                elif "non" in raw_lower or "hk" in raw_lower: raw_co_type = "Non-Hong Kong Company"
-                else:
-                    matched = next((opt for opt in type_options_ref if opt.lower() == raw_lower), "")
-                    raw_co_type = matched
-            
-            b_mode = str(row.get('billing_mode', 'All-in Package'))
-            if 'All-in' in b_mode: b_mode = 'All-in Package'
-            elif 'Itemized' in b_mode: b_mode = 'Itemized'
-
-            d = {'cg': row.get('client_group', ""), 'en': row.get('name_en', ""), 'ch': row.get('name_ch', ""), 
-                 'biz_name': row.get('biz_name', ""), 
-                 'br_ref_date': row.get('br_ref_date'),
-                 'ar_ref_date': row.get('ar_ref_date'),
-                 'cessation_date': row.get('cessation_date'),
-                 'place': row.get('incorp_place', ""), 'p_oth': row.get('incorp_place_others', ""), 'idate': row.get('incorp_date'), 'ci': row.get('ci_no', ""), 'is_hk_reg': str(row.get('is_hk_registered', "")) == 'True', 'hk_idate': row.get('hk_incorp_date'), 'hk_ci': row.get('hk_ci_no', ""), 'br': row.get('br_no', ""), 'type': raw_co_type, 'ra': row.get('reg_addr', ""), 'ca': row.get('corres_addr', ""), 'rl': row.get('round_loc', ""), 'sl': row.get('sign_loc', ""), 'cl': row.get('seal_loc', ""),
-                 'agent': str(row.get('agent', 'Firm')), 'year_end': str(row.get('year_end', '12/31')), 'billing_mode': b_mode,
-                 'n2e': row.get('nd2a_eff_date'), 'n2f': row.get('nd2a_file_date'), 'n2d': str(row.get('nd2a_download', "")) == 'True', 'n4e': row.get('nd4_eff_date'), 'n4f': row.get('nd4_file_date'), 'n4d': str(row.get('nd4_download', "")) == 'True', 'nn6_e': row.get('nn6_eff_date'), 'nn6_f': row.get('nn6_file_date'), 'nn6_d': str(row.get('nn6_download', "")) == 'True', 'dis': row.get('dissolution_date'), 'rem': rem_val, 'comp_rec_dict': comp_rec}
-            if mode == "📋 Copy Existing": d['en'], d['ch'], d['biz_name'] = "", "", ""
-
-    st.header("General Information")
-    c1, c2 = st.columns(2)
-    with c1: st.markdown("⚠️ Company English Name :red[(Required!)]"); name_en = st.text_input("EN", value=d['en'], label_visibility="collapsed")
-    with c2: st.markdown("Company Chinese Name"); name_ch = st.text_input("CH", value=d['ch'], label_visibility="collapsed")
-    st.markdown("⚠️ Select Client Group :red[(Required!)]")
-    client_group = st.selectbox("Group", [""] + sorted_groups, index=(sorted_groups.index(d['cg'])+1 if d['cg'] in sorted_groups else 0), label_visibility="collapsed")
-    st.write("---") 
-    
-    st.header("⚙️ Advanced & Billing Settings")
-    ab1, ab2, ab3 = st.columns(3)
-    with ab1:
-        agent_opts = ["Firm", "Vistra", "ICS", "TMF", "Others"]
-        agent_val = st.selectbox("Registered Agent", agent_opts, index=(agent_opts.index(d['agent']) if d['agent'] in agent_opts else 0))
-    with ab2:
-        year_end_val = st.text_input("Financial Year End (MM/DD)", value=d['year_end'], help="Applicable to all companies.")
-    with ab3:
-        bill_opts = ["All-in Package", "Itemized"]
-        billing_val = st.selectbox("Billing Mode", bill_opts, index=(bill_opts.index(d['billing_mode']) if d['billing_mode'] in bill_opts else 0))
-        
-    with st.expander("📌 Additional Custom Settings (Optional)"):
-        st.markdown("**Business Name**")
-        biz_name = st.text_input("BizName", value=d['biz_name'], label_visibility="collapsed", help="If filled, reports will show Business Name: XXX")
-        st.markdown("---")
-        c_adv2, c_adv3 = st.columns(2)
-        with c_adv2: 
-            st.markdown("**Custom BR Ref. Date**")
-            st.caption("(Fill this if BR expiry month differs from incorporation month)")
-            br_ref_date = st.date_input("BR_Ref", value=to_date(d['br_ref_date']), min_value=MIN_DATE, label_visibility="collapsed", format="YYYY/MM/DD")
-        with c_adv3: 
-            st.markdown("**Custom AR Ref. Date**")
-            st.caption("(Fill this if AR calculation month differs from incorporation month. System automatically adds 42 days.)")
-            ar_ref_date = st.date_input("AR_Ref", value=to_date(d['ar_ref_date']), min_value=MIN_DATE, label_visibility="collapsed", format="YYYY/MM/DD")
-
-    st.write("---") 
-    
-    place_options = ["", "HK", "BVI", "Cayman Island", "Others"]
-    st.markdown("⚠️ Place of Incorporation :red[(Required!)]")
-    inc_place = st.selectbox("Place", place_options, index=(place_options.index(d['place']) if d['place'] in place_options else 0), label_visibility="collapsed")
-    
-    place_others = ""
-    if inc_place == "Others": 
-        st.markdown("⚠️ Specify Others :red[(Required!)]"); place_others = st.text_input("Others_Input", value=d['p_oth'], label_visibility="collapsed")
-    
-    is_bvi = inc_place not in ["HK", ""]
-    
-    if inc_place:
-        disp_place = "Others" if inc_place == "Others" else inc_place
-        c3, c4 = st.columns(2)
-        with c3: st.markdown(f"⚠️ {disp_place} Incorp Date :red[(Required!)]"); inc_date = st.date_input("Date", value=to_date(d['idate']), min_value=MIN_DATE, label_visibility="collapsed", format="YYYY/MM/DD")
-        with c4: st.markdown(f"⚠️ {disp_place} CI Number :red[(Required!)]"); ci_no = st.text_input("CI", value=d['ci'], label_visibility="collapsed")
-    else:
-        inc_date = None
-        ci_no = ""
-    
-    is_hk_reg, hk_idate, hk_ci, br_no = False, None, "", ""
-    if inc_place == "HK":
-        st.markdown("⚠️ HK BR Number (8-digit) :red[(Required!)]")
-        br_no = st.text_input("BR", value=d['br'], label_visibility="collapsed", help="只須輸入首 8 位數字。分行號碼將於分行管理中自動結合。")
-    elif inc_place in ["BVI", "Cayman Island", "Others"]:
-        st.write("---")
-        is_hk_reg = st.checkbox("Registered as Non-Hong Kong Company in HK (Part 16)?", value=d['is_hk_reg'])
-        if is_hk_reg:
-            st.info("📌 Hong Kong Registration Details")
-            hk1, hk2 = st.columns(2)
-            with hk1: st.markdown("⚠️ HK Incorp Date :red[(Required!)]"); hk_idate = st.date_input("HK_Date", value=to_date(d['hk_idate']), min_value=MIN_DATE, label_visibility="collapsed", format="YYYY/MM/DD")
-            with hk2: st.markdown("⚠️ HK CI Number :red[(Required!)]"); hk_ci = st.text_input("HK_CI", value=d['hk_ci'], label_visibility="collapsed")
-            st.markdown("⚠️ HK BR Number (8-digit) :red[(Required!)]")
-            br_no = st.text_input("BR", value=d['br'], label_visibility="collapsed", help="只須輸入首 8 位數字。分行號碼將於分行管理中自動結合。")
-
-    st.write("---") 
-    type_options = ["", "Private Company", "Public Company", "Guarantee", "Individual Business", "Non-Hong Kong Company"]
-    st.markdown("⚠️ Company Type :red[(Required!)]"); co_type = st.selectbox("Type", type_options, index=(type_options.index(d['type']) if d['type'] in type_options else 0), label_visibility="collapsed")
-
-    # ==================== 📅 Dynamic Annual Obligations ====================
-    updated_comp_json = {}
-    if inc_place == "HK" or is_hk_reg or is_bvi:
-        st.write("---"); st.header("📅 Annual Obligations")
-        base = hk_idate if is_hk_reg and not is_bvi else inc_date
-        comp_json_load = d.get('comp_rec_dict', {})
-        incorp_year = base.year if base else None
-        is_hybrid_ui = is_hk_reg and is_bvi
-        
-        if base:
-            today_cal = datetime.now(HKT).date()
-            for k, v in comp_json_load.items(): updated_comp_json[k] = v
-                
-            disp_tabs = [current_system_year - 1, current_system_year, current_system_year + 1]
-
-            for target_yr in disp_tabs:
-                with st.expander(f"📌 Year {target_yr} Compliance (FY {target_yr})", expanded=(target_yr == current_system_year)):
-                    fy_main = target_yr 
-                    fy_afr = target_yr - 1 if is_bvi else target_yr 
-                    
-                    data_main = updated_comp_json.get(str(fy_main), {})
-                    data_afr = updated_comp_json.get(str(fy_afr), {})
-                    
-                    prev_main = updated_comp_json.get(str(fy_main - 1), {})
-                    prev_afr_data = updated_comp_json.get(str(fy_afr - 1), {})
-                    
-                    pay_opts = ["Firm", "Client", "N/A"]
-                    cr_opts = ["Pending", "Processing", "Returned", "Completed", "Exempt (Dormant)", "Exempt"]
-                    
-                    def render_offshore_block(y, y_afr, base_dt, c_data, p_data, afr_data, afr_p_data):
-                        val_fee_by = c_data.get('br_paid_by', c_data.get('fee_by', p_data.get('br_paid_by', 'Firm')))
-                        val_afr_fee_by = afr_data.get('afr_fee_by', afr_p_data.get('afr_fee_by', 'Firm'))
-                        val_es_fee_by = c_data.get('es_fee_by', p_data.get('es_fee_by', 'Firm'))
-                        
-                        inc_yr = base_dt.year if base_dt else None
-                        if inc_yr and y < inc_yr:
-                            val_fee_by, val_afr_fee_by, val_es_fee_by = 'N/A', 'N/A', 'N/A'
-                            
-                        nxt_br = calc_bvi_fee_deadline(base_dt, y)
-                        nxt_ar = calc_afr_deadline(year_end_val, y_afr)
-                        nxt_es = calc_es_deadline(base_dt, y)
-                        
-                        st.markdown(f"##### 🌴 Offshore Obligations (Year {y})")
-                        bvi_r1 = st.columns(3)
-                        with bvi_r1[0]:
-                            if inc_yr and y == inc_yr: fee_by = st.selectbox(f"Annual Fee Paid By ({y})", [val_fee_by], index=0, disabled=True, key=f"os_f_by_d_{y}")
-                            else: fee_by = st.selectbox(f"Annual Fee Paid By ({y})", pay_opts, index=(pay_opts.index(val_fee_by) if val_fee_by in pay_opts else 0), key=f"os_f_by_{y}")
-                        with bvi_r1[1]:
-                            if inc_yr and y == inc_yr:
-                                st.text_input(f"Annual Fee Paid Date ({y})", value="Exempt (1st Year)", disabled=True, key=f"os_f_dt_d1_{y}"); l_fee = None
-                            elif fee_by == "N/A":
-                                st.text_input(f"Annual Fee Paid Date ({y})", value="N/A", disabled=True, key=f"os_f_dt_d2_{y}"); l_fee = None
-                            else:
-                                l_fee = st.date_input(f"Annual Fee Paid Date ({y})", value=to_date(c_data.get('fee_date', c_data.get('br_date'))), min_value=MIN_DATE, key=f"os_f_dt_{y}", format="YYYY/MM/DD")
-                        with bvi_r1[2]: st.info(f"Deadline: {nxt_br.strftime('%Y/%m/%d') if nxt_br else 'N/A'}")
-                        
-                        bvi_r2 = st.columns(3)
-                        is_all_in = 'All-in' in billing_val
-                        with bvi_r2[0]:
-                            if inc_yr and y == inc_yr:
-                                afr_f_by = fee_by
-                                st.selectbox(f"AFR Fee Paid By ({y})", [afr_f_by], index=0, disabled=True, key=f"os_afr_by_d1_{y}")
-                            elif is_all_in:
-                                afr_f_by = fee_by
-                                st.selectbox(f"AFR Fee Paid By ({y})", [afr_f_by], index=0, disabled=True, key=f"os_afr_by_d2_{y}")
-                            else:
-                                afr_f_by = st.selectbox(f"AFR Fee Paid By ({y})", pay_opts, index=(pay_opts.index(val_afr_fee_by) if val_afr_fee_by in pay_opts else 0), key=f"os_afr_by_{y}")
-                        with bvi_r2[1]:
-                            if inc_yr and y == inc_yr:
-                                st.text_input(f"AFR Fee Paid Date ({y})", value="Exempt (1st Year)", disabled=True, key=f"os_afr_fdt_d1_{y}"); l_afr_fee = None
-                            elif is_all_in:
-                                if l_fee:
-                                    st.date_input(f"AFR Fee Paid Date ({y})", value=l_fee, disabled=True, key=f"os_afr_fdt_d2_{y}", format="YYYY/MM/DD")
-                                    l_afr_fee = l_fee
-                                else:
-                                    st.text_input(f"AFR Fee Paid Date ({y})", value="N/A" if fee_by == "N/A" else "", disabled=True, key=f"os_afr_fdt_d3_{y}"); l_afr_fee = None
-                            else:
-                                if afr_f_by == "N/A":
-                                    st.text_input(f"AFR Fee Paid Date ({y})", value="N/A", disabled=True, key=f"os_afr_fdt_d4_{y}"); l_afr_fee = None
-                                else:
-                                    l_afr_fee = st.date_input(f"AFR Fee Paid Date ({y})", value=to_date(afr_data.get('afr_fee_date')), min_value=MIN_DATE, key=f"os_afr_fdt_{y}", format="YYYY/MM/DD")
-                        with bvi_r2[2]:
-                            if inc_yr and y == inc_yr:
-                                st.text_input(f"AFR Filed Date ({y})", value="Exempt (1st Year)", disabled=True, key=f"os_afr_dt_d1_{y}"); l_afr = None
-                            else:
-                                l_afr = st.date_input(f"AFR Filed Date ({y})", value=to_date(afr_data.get('ar_date')), min_value=MIN_DATE, key=f"os_afr_dt_{y}", format="YYYY/MM/DD")
-                                st.info(f"Deadline: {nxt_ar.strftime('%Y/%m/%d') if nxt_ar else 'N/A'}")
-                                
-                        bvi_r3 = st.columns(3)
-                        with bvi_r3[0]:
-                            if inc_yr and y == inc_yr: es_f_by = st.selectbox(f"ES Fee Paid By ({y})", [val_es_fee_by], index=0, disabled=True, key=f"os_es_by_d1_{y}")
-                            else: es_f_by = st.selectbox(f"ES Fee Paid By ({y})", pay_opts, index=(pay_opts.index(val_es_fee_by) if val_es_fee_by in pay_opts else 2), key=f"os_es_by_{y}")
-                        with bvi_r3[1]:
-                            if inc_yr and y == inc_yr:
-                                st.text_input(f"ES Fee Paid Date ({y})", value="Exempt (1st Year)", disabled=True, key=f"os_es_fdt_d1_{y}"); l_es_fee = None
-                            elif es_f_by == "N/A":
-                                st.text_input(f"ES Fee Paid Date ({y})", value="N/A", disabled=True, key=f"os_es_fdt_d2_{y}"); l_es_fee = None
-                            else:
-                                l_es_fee = st.date_input(f"ES Fee Paid Date ({y})", value=to_date(c_data.get('es_fee_date')), min_value=MIN_DATE, key=f"os_es_fdt_{y}", format="YYYY/MM/DD")
-                        with bvi_r3[2]:
-                            if inc_yr and y == inc_yr:
-                                st.text_input(f"ES Filed Date ({y})", value="Exempt (1st Year)", disabled=True, key=f"os_es_dt_d1_{y}"); l_es = None
-                            else:
-                                l_es = st.date_input(f"ES Filed Date ({y})", value=to_date(c_data.get('es_date')), min_value=MIN_DATE, key=f"os_es_dt_{y}", format="YYYY/MM/DD")
-                                st.info(f"Deadline: {nxt_es.strftime('%Y/%m/%d') if nxt_es else 'N/A'}")
-                                
-                        fin_afr_st = "Completed" if l_afr else "Pending"
-                        fin_es_st = "Completed" if l_es else "Pending"
-                        if inc_yr and y == inc_yr: fin_afr_st, fin_es_st = "Exempt", "Exempt"
-                        
-                        return fee_by, l_fee, afr_f_by, l_afr_fee, l_afr, fin_afr_st, es_f_by, l_es_fee, l_es, fin_es_st
-
-                    def render_hk_block(y, base_dt, c_data, p_data):
-                        val_br_by = c_data.get('hk_br_by' if is_hybrid_ui else 'br_paid_by', p_data.get('hk_br_by' if is_hybrid_ui else 'br_paid_by', 'Firm'))
-                        val_ar_fee_by = c_data.get('hk_ar_fee_by', p_data.get('hk_ar_fee_by', 'Firm'))
-                        
-                        inc_yr = base_dt.year if base_dt else None
-                        if inc_yr and y < inc_yr: 
-                            val_br_by = 'N/A'
-                            val_ar_fee_by = 'N/A'
-                        
-                        nxt_br = get_anniv(y, br_ref_date.month, br_ref_date.day) if br_ref_date else get_anniv(y, base_dt.month, base_dt.day) if base_dt else None
-                        nxt_ar = calc_ar_deadline(base_dt, ar_ref_date, y)
-                        
-                        st.markdown(f"##### 🇭🇰 HK Part 16 Obligations (Year {y})" if is_hybrid_ui else f"##### 🇭🇰 HK Obligations (Year {y})")
-                        hk_r1 = st.columns(3)
-                        with hk_r1[0]:
-                            if inc_yr and y == inc_yr: br_by = st.selectbox(f"BR Paid By ({y})", [val_br_by], index=0, disabled=True, key=f"hk_br_by_d1_{y}")
-                            else: br_by = st.selectbox(f"BR Paid By ({y})", pay_opts, index=(pay_opts.index(val_br_by) if val_br_by in pay_opts else 0), key=f"hk_br_by_{y}")
-                        with hk_r1[1]:
-                            if br_by == "N/A":
-                                st.text_input(f"BR Paid Date ({y})", value="N/A", disabled=True, key=f"hk_br_dt_d2_{y}"); l_br = None
-                            else:
-                                saved_br = to_date(c_data.get('hk_br_date' if is_hybrid_ui else 'br_date'))
-                                l_br = st.date_input(f"BR Paid Date ({y})", value=saved_br, min_value=MIN_DATE, key=f"hk_br_dt_{y}", format="YYYY/MM/DD")
-                        with hk_r1[2]: st.info(f"Deadline: {nxt_br.strftime('%Y/%m/%d') if nxt_br else 'N/A'}")
-                        
-                        hk_r2 = st.columns(3)
-                        with hk_r2[0]:
-                            if inc_yr and y == inc_yr: ar_fee_by = st.selectbox(f"AR Fee Paid By ({y})", [val_ar_fee_by], index=0, disabled=True, key=f"hk_ar_f_by_d1_{y}")
-                            else: ar_fee_by = st.selectbox(f"AR Fee Paid By ({y})", pay_opts, index=(pay_opts.index(val_ar_fee_by) if val_ar_fee_by in pay_opts else 0), key=f"hk_ar_f_by_{y}")
-                        with hk_r2[1]:
-                            if inc_yr and y == inc_yr:
-                                st.text_input(f"AR Fee Paid Date ({y})", value="Exempt (1st Year)", disabled=True, key=f"hk_ar_f_dt_d1_{y}"); l_ar_fee = None
-                            elif ar_fee_by == "N/A":
-                                st.text_input(f"AR Fee Paid Date ({y})", value="N/A", disabled=True, key=f"hk_ar_f_dt_d2_{y}"); l_ar_fee = None
-                            else:
-                                saved_ar_f_dt = to_date(c_data.get('hk_ar_fee_date'))
-                                l_ar_fee = st.date_input(f"AR Fee Paid Date ({y})", value=saved_ar_f_dt, min_value=MIN_DATE, key=f"hk_ar_f_dt_{y}", format="YYYY/MM/DD")
-                        with hk_r2[2]: st.write("")
-                        
-                        hk_r3 = st.columns(3)
-                        with hk_r3[0]:
-                            saved_ar_st = str(c_data.get('hk_ar_status' if is_hybrid_ui else 'ar_cr_status', 'Pending'))
-                            if inc_yr and y == inc_yr:
-                                st.text_input(f"AR Filed Date ({y})", value="Exempt (1st Year)", disabled=True, key=f"hk_ar_dt_d1_{y}"); l_ar = None
-                            elif saved_ar_st == 'Exempt (Dormant)':
-                                st.text_input(f"AR Filed Date ({y})", value="N/A (Dormant)", disabled=True, key=f"hk_ar_dt_d2_{y}"); l_ar = None
-                            else:
-                                saved_ar = to_date(c_data.get('hk_ar_date' if is_hybrid_ui else 'ar_date'))
-                                l_ar = st.date_input(f"AR Filed Date ({y})", value=saved_ar, min_value=MIN_DATE, key=f"hk_ar_dt_{y}", format="YYYY/MM/DD")
-                        with hk_r3[1]:
-                            if inc_yr and y == inc_yr:
-                                st.text_input(f"AR CR Status ({y})", value="Exempt (1st Year)", disabled=True, key=f"hk_ar_st_d1_{y}"); fin_cr = "Exempt"
-                            else:
-                                if l_ar:
-                                    st.selectbox(f"AR CR Status ({y})", ["Completed"], disabled=True, key=f"hk_ar_st_d2_{y}"); fin_cr = "Completed"
-                                else:
-                                    cr_idx = cr_opts.index(saved_ar_st) if saved_ar_st in cr_opts else 0
-                                    fin_cr = st.selectbox(f"AR CR Status ({y})", cr_opts, index=cr_idx, key=f"hk_ar_st_{y}")
-                        with hk_r3[2]: st.info(f"Deadline: {nxt_ar.strftime('%Y/%m/%d') if nxt_ar else 'N/A'}")
-                        
-                        return br_by, l_br, ar_fee_by, l_ar_fee, l_ar, fin_cr
-
-                    if is_hybrid_ui:
-                        t_os, t_hk = st.tabs(["🌴 Offshore", "🇭🇰 HK Part 16"])
-                        with t_os:
-                            fee_by, l_fee, afr_f_by, l_afr_fee, l_afr, fin_afr_st, es_f_by, l_es_fee, l_es, fin_es_st = render_offshore_block(fy_main, fy_afr, to_date(d['idate']), data_main, prev_main, data_afr, prev_afr_data)
-                        with t_hk:
-                            hk_br_by, hk_l_br, hk_ar_fee_by, hk_l_ar_fee, hk_l_ar, hk_fin_cr = render_hk_block(fy_main, hk_idate, data_main, prev_main)
-                    elif is_bvi:
-                        fee_by, l_fee, afr_f_by, l_afr_fee, l_afr, fin_afr_st, es_f_by, l_es_fee, l_es, fin_es_st = render_offshore_block(fy_main, fy_afr, base, data_main, prev_main, data_afr, prev_afr_data)
-                        hk_br_by, hk_l_br, hk_ar_fee_by, hk_l_ar_fee, hk_l_ar, hk_fin_cr = 'N/A', None, 'N/A', None, None, 'N/A'
-                    else:
-                        hk_br_by, hk_l_br, hk_ar_fee_by, hk_l_ar_fee, hk_l_ar, hk_fin_cr = render_hk_block(fy_main, base, data_main, prev_main)
-                        fee_by, l_fee, afr_f_by, l_afr_fee, l_afr, fin_afr_st, es_f_by, l_es_fee, l_es, fin_es_st = 'N/A', None, 'N/A', None, None, 'N/A', 'N/A', None, None, 'N/A'
-
-                    if str(fy_main) not in updated_comp_json: updated_comp_json[str(fy_main)] = {}
-                    if str(fy_afr) not in updated_comp_json: updated_comp_json[str(fy_afr)] = {}
-
-                    inv_st_pres = str(data_main.get('inv_status', '⏳ Pending'))
-                    inv_no_pres = str(data_main.get('inv_no', ''))
-                    hk_inv_st_pres = str(data_main.get('hk_inv_status', '⏳ Pending'))
-                    hk_inv_no_pres = str(data_main.get('hk_inv_no', ''))
-                    es_inv_st_pres = str(data_main.get('es_inv_status', '⏳ Pending'))
-                    es_inv_no_pres = str(data_main.get('es_inv_no', ''))
-
-                    if is_hybrid_ui:
-                        updated_comp_json[str(fy_main)]["hk_br_by"] = hk_br_by
-                        updated_comp_json[str(fy_main)]["hk_br_date"] = hk_l_br.strftime('%Y-%m-%d') if hk_l_br else None
-                        updated_comp_json[str(fy_main)]["hk_ar_fee_by"] = hk_ar_fee_by
-                        updated_comp_json[str(fy_main)]["hk_ar_fee_date"] = hk_l_ar_fee.strftime('%Y-%m-%d') if hk_l_ar_fee else None
-                        updated_comp_json[str(fy_main)]["hk_ar_date"] = hk_l_ar.strftime('%Y-%m-%d') if hk_l_ar else None
-                        updated_comp_json[str(fy_main)]["hk_ar_status"] = hk_fin_cr
-                        
-                        updated_comp_json[str(fy_main)]["br_paid_by"] = fee_by
-                        updated_comp_json[str(fy_main)]["br_date"] = l_fee.strftime('%Y-%m-%d') if l_fee else None
-                        updated_comp_json[str(fy_main)]["es_fee_by"] = es_f_by
-                        updated_comp_json[str(fy_main)]["es_fee_date"] = l_es_fee.strftime('%Y-%m-%d') if l_es_fee else None
-                        updated_comp_json[str(fy_main)]["es_date"] = l_es.strftime('%Y-%m-%d') if l_es else None
-                        updated_comp_json[str(fy_main)]["es_status"] = fin_es_st
-                        
-                        updated_comp_json[str(fy_afr)]["afr_fee_by"] = afr_f_by
-                        updated_comp_json[str(fy_afr)]["afr_fee_date"] = l_afr_fee.strftime('%Y-%m-%d') if l_afr_fee else None
-                        updated_comp_json[str(fy_afr)]["ar_date"] = l_afr.strftime('%Y-%m-%d') if l_afr else None
-                        updated_comp_json[str(fy_afr)]["ar_cr_status"] = fin_afr_st
-                    else:
-                        updated_comp_json[str(fy_main)]["br_paid_by"] = fee_by if is_bvi else hk_br_by
-                        updated_comp_json[str(fy_main)]["br_date"] = (l_fee.strftime('%Y-%m-%d') if l_fee else None) if is_bvi else (hk_l_br.strftime('%Y-%m-%d') if hk_l_br else None)
-                        
-                        if is_bvi:
-                            updated_comp_json[str(fy_main)]["es_fee_by"] = es_f_by
-                            updated_comp_json[str(fy_main)]["es_fee_date"] = l_es_fee.strftime('%Y-%m-%d') if l_es_fee else None
-                            updated_comp_json[str(fy_main)]["es_date"] = l_es.strftime('%Y-%m-%d') if l_es else None
-                            updated_comp_json[str(fy_main)]["es_status"] = fin_es_st
-                            
-                            updated_comp_json[str(fy_afr)]["afr_fee_by"] = afr_f_by
-                            updated_comp_json[str(fy_afr)]["afr_fee_date"] = l_afr_fee.strftime('%Y-%m-%d') if l_afr_fee else None
-                            updated_comp_json[str(fy_afr)]["ar_date"] = l_afr.strftime('%Y-%m-%d') if l_afr else None
-                            updated_comp_json[str(fy_afr)]["ar_cr_status"] = fin_afr_st
-                        else:
-                            updated_comp_json[str(fy_main)]["hk_ar_fee_by"] = hk_ar_fee_by
-                            updated_comp_json[str(fy_main)]["hk_ar_fee_date"] = hk_l_ar_fee.strftime('%Y-%m-%d') if hk_l_ar_fee else None
-                            updated_comp_json[str(fy_main)]["ar_date"] = hk_l_ar.strftime('%Y-%m-%d') if hk_l_ar else None
-                            updated_comp_json[str(fy_main)]["ar_cr_status"] = hk_fin_cr
-                            
-                    updated_comp_json[str(fy_main)]["inv_status"] = inv_st_pres
-                    updated_comp_json[str(fy_main)]["inv_no"] = inv_no_pres
-                    updated_comp_json[str(fy_main)]["hk_inv_status"] = hk_inv_st_pres
-                    updated_comp_json[str(fy_main)]["hk_inv_no"] = hk_inv_no_pres
-                    updated_comp_json[str(fy_main)]["es_inv_status"] = es_inv_st_pres
-                    updated_comp_json[str(fy_main)]["es_inv_no"] = es_inv_no_pres
-                    
-                    updated_comp_json[str(fy_main)]["hk_agent_dl"] = data_main.get('hk_agent_dl', '')
-                    updated_comp_json[str(fy_main)]["agent_dl"] = data_main.get('agent_dl', '')
-                    updated_comp_json[str(fy_main)]["es_agent_dl"] = data_main.get('es_agent_dl', '')
-
-    n2e, n2f, n2d = d['n2e'], d['n2f'], d['n2d']
-    n4e, n4f, n4d = d['n4e'], d['n4f'], d['n4d']
-    nn6_e, nn6_f, nn6_d = d['nn6_e'], d['nn6_f'], d['nn6_d']
-
-    if inc_place == "HK":
-        st.write("---"); st.header("📝 Compliance Filings (Local Company)")
-        st.subheader("📑 Company Secretary Appointment (ND2A)")
-        cc1, cc2, cc3, cc4 = st.columns([3, 3, 3, 1])
-        with cc1: n2e = st.date_input("Effective Date (Appt)", value=to_date(d['n2e']), min_value=MIN_DATE, key="n2e_v239", format="YYYY/MM/DD")
-        with cc2: n2f = st.date_input("Filing Date (ND2A)", value=to_date(d['n2f']), min_value=MIN_DATE, key="n2f_v239", format="YYYY/MM/DD")
-        with cc3:
-            st.info("Statutory Period: 15 days")
-            if n2e: n2_deadline = (n2e + timedelta(days=15)); st.markdown(f"**Deadline: :red[{n2_deadline.strftime('%Y/%m/%d')}]**") 
-        with cc4: n2d = st.checkbox("Downloaded", value=d['n2d'], key="n2d_v239")
-        
-        st.subheader("📑 Company Secretary Resignation (ND4)")
-        cc5, cc6, cc7, cc8 = st.columns([3, 3, 3, 1])
-        with cc5: n4e = st.date_input("Effective Date (Resign)", value=to_date(d['n4e']), min_value=MIN_DATE, key="n4e_v239", format="YYYY/MM/DD")
-        with cc6: n4f = st.date_input("Filing Date (ND4)", value=to_date(d['n4f']), min_value=MIN_DATE, key="n4f_v239", format="YYYY/MM/DD")
-        with cc7:
-            st.info("Statutory Period: 15 days")
-            if n4e: n4_deadline = (n4e + timedelta(days=15)); st.markdown(f"**Deadline: :red[{n4_deadline.strftime('%Y/%m/%d')}]**") 
-        with cc8: n4d = st.checkbox("Downloaded", value=d['n4d'], key="n4d_v239")
-        
-    elif is_hk_reg:
-        st.write("---"); st.header("📝 Compliance Filings (Non-HK Company)")
-        st.subheader("📑 Secretary & Director Changes (NN6)")
-        c_nn1, c_nn2, c_nn3, c_nn4 = st.columns([3, 3, 3, 1])
-        with c_nn1: nn6_e = st.date_input("Effective Date", value=to_date(d['nn6_e']), min_value=MIN_DATE, key="nn6_e_v239", format="YYYY/MM/DD")
-        with c_nn2: nn6_f = st.date_input("Filing Date (NN6)", value=to_date(d['nn6_f']), min_value=MIN_DATE, key="nn6_f_v239", format="YYYY/MM/DD")
-        with c_nn3:
-            st.info("Statutory Period: 1 Month")
-            if nn6_e:
-                nn6_deadline = add_one_month(nn6_e)
-                st.markdown(f"**Deadline: :red[{nn6_deadline.strftime('%Y/%m/%d')}]**")
-        with c_nn4: nn6_d = st.checkbox("Downloaded", value=d['nn6_d'], key="nn6_d_v239")
-
-    st.write("---"); st.subheader("📍 Address & Contact")
-    ca1, ca2 = st.columns(2)
-    with ca1: st.markdown("⚠️ Registered Office Address :red[(Required!)]"); reg_addr = st.text_area("Reg", value=d['ra'], label_visibility="collapsed")
-    with ca2: st.markdown("⚠️ Correspondence Address :red[(Required!)]"); corres_addr = st.text_area("Corres", value=d['ca'], label_visibility="collapsed")
-    st.subheader("📔 Seal Storage")
-    l1, l2, l3 = st.columns(3)
-    with l1: st.markdown("⚠️ Round Chop Location :red[(Required!)]"); round_l = st.text_input("Round", value=d['rl'], label_visibility="collapsed")
-    with l2: st.markdown("⚠️ Signature Chop Location :red[(Required!)]"); sign_l = st.text_input("Sign", value=d['sl'], label_visibility="collapsed")
-    with l3: st.markdown("⚠️ Common Seal Location :red[(Required!)]"); common_l = st.text_input("Seal", value=d['cl'], label_visibility="collapsed")
-    st.write("---"); st.markdown("Company Dissolution Date"); dis_date = st.date_input("Dissolution", value=to_date(d['dis']), min_value=MIN_DATE, label_visibility="collapsed", format="YYYY/MM/DD")
-    
-    st.write("---"); st.subheader("📌 Remarks")
-    remark_input = st.text_area("Remark", value=d['rem'], help="If filled, this remark will show up on reports and dashboards.")
-    
-    row_v239 = {'client_group': client_group, 'name_en': name_en, 'name_ch': name_ch, 'biz_name': biz_name, 'branch_code': '000', 'br_ref_date': br_ref_date, 'ar_ref_date': ar_ref_date, 'cessation_date': None, 'incorp_place': inc_place, 'incorp_place_others': place_others, 'incorp_date': inc_date, 'ci_no': ci_no, 'is_hk_registered': is_hk_reg, 'hk_incorp_date': hk_idate, 'hk_ci_no': hk_ci, 'br_no': br_no, 'co_type': co_type, 'reg_addr': reg_addr, 'corres_addr': corres_addr, 'round_loc': round_l, 'sign_loc': sign_l, 'seal_loc': common_l, 'agent': agent_val, 'year_end': year_end_val, 'billing_mode': billing_val, 'nd2a_eff_date': n2e, 'nd2a_file_date': n2f, 'nd2a_download': n2d, 'nd4_eff_date': n4e, 'nd4_file_date': n4f, 'nd4_download': n4d, 'nn6_eff_date': nn6_e, 'nn6_file_date': nn6_f, 'nn6_download': nn6_d, 'dissolution_date': dis_date, 'remark': remark_input, 'compliance_records': json.dumps(updated_comp_json)}
-    
-    if mode == "✏️ Edit Existing" and target_name:
-        st.write("---")
-        st.header("🏢 Branches Management")
-        st.info("💡 The main branch and sub-branches share core data like registered address and incorp date. Updating the main branch below will automatically sync to all branches.")
-        
-        branches_df = df_all[(df_all['name_en'] == target_name) & (df_all['branch_code'] != '000')].copy()
-        updated_branch_biz = {}
-        
-        if not branches_df.empty:
-            for _, br in branches_df.iterrows():
-                b_code = str(br['branch_code']).strip()
-                b_biz = str(br.get('biz_name', ''))
-                b_br_ref = to_date(br.get('br_ref_date'))
-                b_cess = to_date(br.get('cessation_date'))
-                
-                col1, col2, col3, col4, col5 = st.columns([1.5, 2.5, 2.5, 2, 1.5])
-                col1.markdown(f"**Branch: -{b_code}**")
-                with col2:
-                    new_b_biz = st.text_input(f"Business Name", value=b_biz if (b_biz and b_biz != 'None') else '', key=f"edit_bbiz_{b_code}", label_visibility="collapsed", placeholder="Business Name")
-                    updated_branch_biz[b_code] = new_b_biz
-                col3.markdown(f"BR Ref Date: **{b_br_ref.strftime('%Y/%m/%d') if b_br_ref else 'Default'}**")
-                col4.markdown(f"Cessed: **{b_cess.strftime('%Y/%m/%d') if b_cess else 'N/A'}**")
-                with col5:
-                    if st.button(f"🗑️ Delete", key=f"del_br_{b_code}"):
-                        try:
-                            with engine.begin() as conn:
-                                safe_name = target_name.replace("'", "''")
-                                safe_code = b_code.replace("'", "''")
-                                conn.execute(text(f"DELETE FROM companies WHERE name_en = '{safe_name}' AND branch_code = '{safe_code}'"))
-                            st.success(f"Branch {b_code} deleted!")
-                            st.rerun()
-                        except Exception as e:
-                            st.error(f"Delete Error: {e}")
-                            
-        with st.expander("➕ Add New Branch"):
-            b_c1, b_c2, b_c3, b_c4 = st.columns(4)
-            with b_c1: new_bcode = st.text_input("Branch Code (e.g. 001)")
-            with b_c2: new_bbiz = st.text_input("Business Name")
-            with b_c3: new_br_ref = st.date_input("BR Ref Date", value=None, min_value=MIN_DATE)
-            with b_c4: new_cess = st.date_input("Cessation Date", value=None, min_value=MIN_DATE)
-
-            if st.button("Save New Branch", key="btn_add_new_branch"):
-                clean_bcode = new_bcode.strip()
-                if not clean_bcode or clean_bcode == '000':
-                    st.error("❌ Please enter a valid branch code (e.g. 001)")
-                else:
-                    new_br_row = row_v239.copy()
-                    new_br_row['branch_code'] = clean_bcode
-                    new_br_row['biz_name'] = new_bbiz.strip()
-                    new_br_row['br_ref_date'] = new_br_ref
-                    new_br_row['cessation_date'] = new_cess
-                    new_br_row['ar_ref_date'] = None
-                    new_br_row['compliance_records'] = "{}"
-                    try:
-                        pd.DataFrame([new_br_row]).to_sql('companies', engine, if_exists='append', index=False)
-                        st.success(f"✅ Branch {clean_bcode} Added successfully!")
-                        st.rerun()
-                    except Exception as e:
-                        st.error(f"Save Failed: {e}")
-
-    mandatory_fields = {"Client Group": client_group, "English Name": name_en, "Place": inc_place, "Company Type": co_type, "Registered Address": reg_addr, "Correspondence Address": corres_addr, "Round Chop Location": round_l, "Signature Chop Location": sign_l, "Common Seal Location": common_l}
-    
-    if inc_place:
-        mandatory_fields[f"{inc_place} Incorp Date"] = inc_date
-        mandatory_fields[f"{inc_place} CI Number"] = ci_no
-        if inc_place == "Others": mandatory_fields["Specify Others"] = place_others
-        if inc_place == "HK": mandatory_fields["BR Number (8-digit)"] = br_no
-        
-    if is_hk_reg:
-        mandatory_fields["HK Incorp Date"] = hk_idate
-        mandatory_fields["HK CI Number"] = hk_ci
-        mandatory_fields["HK BR Number (8-digit)"] = br_no
-        
-    missing = [k for k, v in mandatory_fields.items() if not v or str(v).strip() == ""]
-
-    st.write("---")
-    if mode in ["🆕 Add New", "📋 Copy Existing"]:
-        if st.button("💾 Save To Cloud", key="btn_save_v239"):
-            if missing: st.error(f"❌ Missing mandatory fields: {', '.join(missing)}")
-            else:
-                try:
-                    pd.DataFrame([row_v239]).to_sql('companies', engine, if_exists='append', index=False)
-                    st.success("✅ Success!"); st.rerun()
-                except Exception as save_err:
-                    st.error(f"❌ Save Failed! Error details: {save_err}")
-    else:
-        u_col, d_col = st.columns(2)
-        with u_col.popover("🆙 Update"):
-            if st.button("Confirm Update (Sync Main & Branches)", key="btn_update_v239"):
-                if missing: st.error(f"❌ Missing mandatory fields: {', '.join(missing)}")
-                else:
-                    try:
-                        df_backup = df_all.copy() 
-                        existing_branches = df_all[(df_all['name_en'] == target_name) & (df_all['branch_code'] != '000')].to_dict('records')
-                        
-                        df_all = df_all[df_all['name_en'] != target_name]
-                        
-                        insert_list = [row_v239]
-                        for br in existing_branches:
-                            b_code = str(br.get('branch_code')).strip()
-                            br_updated = row_v239.copy()
-                            br_updated['branch_code'] = b_code
-                            br_updated['biz_name'] = updated_branch_biz.get(b_code, br.get('biz_name'))
-                            br_updated['br_ref_date'] = br.get('br_ref_date')
-                            br_updated['cessation_date'] = br.get('cessation_date')
-                            br_updated['ar_ref_date'] = None
-                            br_updated['compliance_records'] = br.get('compliance_records', '{}')
-                            insert_list.append(br_updated)
-                            
-                        df_all.to_sql('companies', engine, if_exists='replace', index=False)
-                        pd.DataFrame(insert_list).to_sql('companies', engine, if_exists='append', index=False)
-                        st.success("✅ Updated Company & Synchronized all Branches!"); st.rerun()
-                    except Exception as trans_err:
-                        df_backup.to_sql('companies', engine, if_exists='replace', index=False)
-                        st.error(f"🛑 SQL Error Detected! Rollback completed. Details: {trans_err}")
-        with d_col.popover("🚨 DELETE"):
-            st.error(f"Delete {target_name} and ALL its branches?"); conf_s = st.text_input("Type DELETE", key="single_del_v239")
-            if st.button("Confirm Delete Record", disabled=(conf_s != "DELETE"), key="btn_del_single_v239"):
-                df_all = df_all[df_all['name_en'] != target_name]
-                df_all.to_sql('companies', engine, if_exists='replace', index=False); st.rerun()
-
-# --- 7. Group Management ---
-elif choice == "⚙️ Group Management":
-    st.header("⚙️ Group Management")
-    new_g = st.text_input("New Group Name", key="new_group_input_v239")
-    if st.button("Add Group", key="btn_add_group_v239"): pd.DataFrame([{'group_name': new_g}]).to_sql('client_groups', engine, if_exists='append', index=False); st.rerun()
-    st.write("---")
-    g_df = pd.read_sql("SELECT * FROM client_groups", engine)
-    if not g_df.empty:
-        g_df = g_df.sort_values(by=['group_name'], na_position='last')
-        target = st.selectbox("Select Group", g_df['group_name'].tolist(), key="select_group_manage_v239")
-        c1, c2 = st.columns(2)
-        with c1.popover("✏️ Rename Group"):
-            ren = st.text_input("New Name:", key="rename_input_v239")
-            conf_r = st.text_input("Type RENAME", key="rename_confirm_text_v239")
-            if st.button("Confirm Rename", disabled=(conf_r != "RENAME"), key="btn_group_rename_v239"):
-                comp_df = pd.read_sql("SELECT * FROM companies", engine)
-                comp_df.loc[comp_df['client_group'] == target, 'client_group'] = ren
-                comp_df.to_sql('companies', engine, if_exists='replace', index=False)
-                g_df.replace({target: ren}).to_sql('client_groups', engine, if_exists='replace', index=False); st.rerun()
-        with c2.popover("🗑️ Delete Group"):
-            if st.button("Confirm Delete Group", key="btn_group_delete_v239"): 
-                g_df[g_df['group_name'] != target].to_sql('client_groups', engine, if_exists='replace', index=False); st.rerun()
-
-# --- 8. Data Exchange ---
-elif choice == "📤 Data Exchange":
-    st.header("📤 Data Exchange")
-    c1, c2 = st.columns(2)
-    now_dx = datetime.now(HKT).strftime('%Y%m%d')
-    
-    base_cols_t = [c for c in TEMPLATE_COLS if c != 'remark']
-    dyn_cols_t = []
-    for y in report_years:
-        dyn_cols_t.extend([f"{y} Fee Paid By", f"{y} Fee Paid Date", f"{y} AR/AFR Fee Paid By", f"{y} AR/AFR Fee Paid Date", f"{y} AR/AFR Filed Date", f"{y} AR/AFR Status", f"{y} ES Fee Paid By", f"{y} ES Fee Paid Date", f"{y} ES Filed Date", f"{y} ES Status"])
-    ordered_cols = base_cols_t + dyn_cols_t + ['remark']
-    
-    df_template = pd.DataFrame(columns=ordered_cols)
-    df_template.rename(columns=EXCHANGE_COL_MAPPING, inplace=True)
-    
-    buf_t = io.BytesIO(); df_template.to_excel(buf_t, index=False)
-    c1.download_button(label="📥 Template", data=buf_t.getvalue(), file_name=f"Template_{now_dx}.xlsx")
-    
-    df_db = pd.read_sql("SELECT * FROM companies", engine)
-    df_db['branch_code'] = df_db['branch_code'].fillna('000').astype(str).replace(['', 'None', 'nan', '<NA>'], '000')
-    df_db['biz_name'] = df_db['biz_name'].fillna('').astype(str).replace(['None', 'nan', '<NA>'], '')
-    
-    sort_cols = [c for c in ['client_group', 'name_en', 'branch_code', 'incorp_place'] if c in df_db.columns]
-    df_db = df_db.sort_values(by=sort_cols, na_position='last')
-    
-    export_records = df_db.to_dict('records')
-    for row in export_records:
-        base_date = get_base_date(row)
-        if not base_date and row.get('incorp_place') not in ['HK', '']: base_date = to_date(row.get('incorp_date'))
-        incorp_year = base_date.year if base_date else None
-        
-        branch = str(row.get('branch_code', '000')).strip()
-        is_branch = branch != '000'
-        cess_date = to_date(row.get('cessation_date'))
-        
-        comp_rec_str = str(row.get('compliance_records', '{}'))
-        try: rec_dict = json.loads(comp_rec_str)
-        except: rec_dict = {}
-        if not isinstance(rec_dict, dict): rec_dict = {}
-        
-        prev_br_by = 'Firm'
-        prev_afr_fee_by = 'Firm'
-        prev_es_fee_by = 'Firm'
-        prev_hk_ar_fee_by = 'Firm'
-        is_bvi = str(row.get('incorp_place', '')) not in ['HK', ''] and not str(row.get('is_hk_registered', 'False')).strip().lower() in ['true', 'yes', '1']
-        
-        for y in report_years:
-            y_str = str(y)
-            y_data = rec_dict.get(y_str, {})
-            
-            raw_br_by = str(y_data.get('fee_by', y_data.get('br_paid_by', ''))).strip()
-            if raw_br_by: br_by = raw_br_by
-            else: br_by = prev_br_by if prev_br_by != 'N/A' else 'Firm'
-            
-            raw_afr_fee_by = str(y_data.get('afr_fee_by', '')).strip()
-            if raw_afr_fee_by: afr_fee_by = raw_afr_fee_by
-            else: afr_fee_by = prev_afr_fee_by if prev_afr_fee_by != 'N/A' else 'Firm'
-            
-            raw_es_fee_by = str(y_data.get('es_fee_by', '')).strip()
-            if raw_es_fee_by: es_fee_by = raw_es_fee_by
-            else: es_fee_by = prev_es_fee_by if prev_es_fee_by != 'N/A' else 'Firm'
-            
-            raw_hk_ar_fee_by = str(y_data.get('hk_ar_fee_by', '')).strip()
-            if raw_hk_ar_fee_by: hk_ar_fee_by = raw_hk_ar_fee_by
-            else: hk_ar_fee_by = prev_hk_ar_fee_by if prev_hk_ar_fee_by != 'N/A' else 'Firm'
-            
-            if is_branch and cess_date and y >= cess_date.year:
-                br_by = "N/A"
-                
-            prev_br_by, prev_afr_fee_by, prev_es_fee_by, prev_hk_ar_fee_by = br_by, afr_fee_by, es_fee_by, hk_ar_fee_by
-            
-            if incorp_year and y < incorp_year:
-                row[f'{y} Fee Paid By'] = 'N/A'; row[f'{y} Fee Paid Date'] = ''
-                row[f'{y} AR/AFR Fee Paid By'] = 'N/A'; row[f'{y} AR/AFR Fee Paid Date'] = ''
-                row[f'{y} AR/AFR Filed Date'] = ''; row[f'{y} AR/AFR Status'] = 'N/A'
-                row[f'{y} ES Fee Paid By'] = 'N/A'; row[f'{y} ES Fee Paid Date'] = ''
-                row[f'{y} ES Filed Date'] = ''; row[f'{y} ES Status'] = 'N/A'
-                continue
-            elif incorp_year and y == incorp_year:
-                br_dt_val = to_date(y_data.get('fee_date', y_data.get('br_date')))
-                row[f'{y} Fee Paid By'] = br_by; row[f'{y} Fee Paid Date'] = br_dt_val.strftime('%Y/%m/%d') if br_dt_val else ('Pending' if not is_bvi else 'Exempt (1st Year)')
-                row[f'{y} AR/AFR Fee Paid By'] = afr_fee_by if is_bvi else hk_ar_fee_by; row[f'{y} AR/AFR Fee Paid Date'] = 'Exempt (1st Year)' if is_bvi else 'N/A (Exempt)'
-                row[f'{y} AR/AFR Filed Date'] = 'Exempt (1st Year)'; row[f'{y} AR/AFR Status'] = 'Exempt'
-                row[f'{y} ES Fee Paid By'] = es_fee_by if is_bvi else 'N/A'; row[f'{y} ES Fee Paid Date'] = 'Exempt (1st Year)' if is_bvi else 'N/A'
-                row[f'{y} ES Filed Date'] = 'Exempt (1st Year)' if is_bvi else 'N/A'; row[f'{y} ES Status'] = 'Exempt' if is_bvi else 'N/A'
-                continue
-            elif is_branch and cess_date and y >= cess_date.year:
-                row[f'{y} Fee Paid By'] = 'N/A'; row[f'{y} Fee Paid Date'] = ''
-                row[f'{y} AR/AFR Fee Paid By'] = 'N/A'; row[f'{y} AR/AFR Fee Paid Date'] = ''
-                row[f'{y} AR/AFR Filed Date'] = ''; row[f'{y} AR/AFR Status'] = 'N/A (Branch)'
-                row[f'{y} ES Fee Paid By'] = 'N/A'; row[f'{y} ES Fee Paid Date'] = ''
-                row[f'{y} ES Filed Date'] = ''; row[f'{y} ES Status'] = 'N/A (Branch)'
-                continue
-                
-            ar_dt_val = to_date(y_data.get('ar_date'))
-            es_dt_val = to_date(y_data.get('es_date'))
-            
-            ar_cr_status = str(y_data.get('ar_cr_status', '')).strip()
-            if ar_dt_val: ar_cr_status = 'Completed'
-            elif not ar_cr_status or ar_cr_status == 'Exempt': ar_cr_status = 'Pending'
-            
-            es_status = str(y_data.get('es_status', '')).strip()
-            if es_dt_val: es_status = 'Completed'
-            elif not es_status or es_status == 'Exempt': es_status = 'Pending'
-            
-            br_d_val = to_date(y_data.get('fee_date', y_data.get('br_date')))
-            afr_fee_dt_val = to_date(y_data.get('afr_fee_date'))
-            hk_ar_fee_dt_val = to_date(y_data.get('hk_ar_fee_date'))
-            es_fee_dt_val = to_date(y_data.get('es_fee_date'))
-            
-            row[f'{y} Fee Paid By'] = br_by
-            row[f'{y} Fee Paid Date'] = br_d_val.strftime('%Y/%m/%d') if br_d_val else 'Pending'
-            
-            if is_branch:
-                row[f'{y} AR/AFR Fee Paid By'] = 'N/A'; row[f'{y} AR/AFR Fee Paid Date'] = ''; row[f'{y} AR/AFR Filed Date'] = ''; row[f'{y} AR/AFR Status'] = 'N/A (Branch)'
-                row[f'{y} ES Fee Paid By'] = 'N/A'; row[f'{y} ES Fee Paid Date'] = ''; row[f'{y} ES Filed Date'] = ''; row[f'{y} ES Status'] = 'N/A (Branch)'
-            else:
-                row[f'{y} AR/AFR Fee Paid By'] = afr_fee_by if is_bvi else hk_ar_fee_by
-                row[f'{y} AR/AFR Fee Paid Date'] = afr_fee_dt_val.strftime('%Y/%m/%d') if is_bvi and afr_fee_dt_val else (hk_ar_fee_dt_val.strftime('%Y/%m/%d') if not is_bvi and hk_ar_fee_dt_val else '')
-                if ar_cr_status in ['Exempt (Dormant)', 'Included in Agent Fee']: row[f'{y} AR/AFR Filed Date'] = ''
-                else: row[f'{y} AR/AFR Filed Date'] = ar_dt_val.strftime('%Y/%m/%d') if ar_dt_val else 'Pending'
-                row[f'{y} AR/AFR Status'] = ar_cr_status
-                
-                row[f'{y} ES Fee Paid By'] = es_fee_by if is_bvi else 'N/A'
-                row[f'{y} ES Fee Paid Date'] = es_fee_dt_val.strftime('%Y/%m/%d') if es_fee_dt_val and is_bvi else ''
-                if es_status == 'Exempt' or not is_bvi: row[f'{y} ES Filed Date'] = ''
-                else: row[f'{y} ES Filed Date'] = es_dt_val.strftime('%Y/%m/%d') if es_dt_val else 'Pending'
-                row[f'{y} ES Status'] = es_status if is_bvi else 'N/A'
-
-    df_export = pd.DataFrame(export_records)
-    df_export = df_export.reindex(columns=ordered_cols)
-    
-    for col in ["incorp_date", "hk_incorp_date", "br_ref_date", "ar_ref_date", "cessation_date", "nd2a_eff_date", "nd2a_file_date", "nd4_eff_date", "nd4_file_date", "nn6_eff_date", "nn6_file_date", "dissolution_date"]:
-        if col in df_export.columns: df_export[col] = pd.to_datetime(df_export[col], errors='coerce').dt.strftime('%Y/%m/%d')
-    
-    df_export.rename(columns=EXCHANGE_COL_MAPPING, inplace=True)
-    
-    buf_e = io.BytesIO()
-    df_export.to_excel(buf_e, index=False)
-    c2.download_button(label="📦 Export All", data=buf_e.getvalue(), file_name=f"Backup_{now_dx}.xlsx", key="btn_export_all_v239")
-    
-    st.write("---")
-    
-    up = st.file_uploader("Upload XLSX to Review Changes", type=["xlsx"], key="file_uploader_v239")
-    if up:
-        try:
-            up_df = pd.read_excel(up, engine='openpyxl', keep_default_na=False)
-            up_df.rename(columns=REVERSE_EXCHANGE_MAPPING, inplace=True)
-            
-            existing_df = pd.read_sql("SELECT * FROM companies", engine)
-            
-            def clean_branch_code(v):
-                v_str = str(v).strip()
-                if v_str in ['', 'None', 'nan', '<NA>']: return '000'
-                if v_str.endswith('.0'): v_str = v_str[:-2]
-                if v_str.isdigit(): return v_str.zfill(3)
-                return v_str
-
-            def clean_br_no(v):
-                v_str = str(v).strip()
-                if not v_str or v_str.lower() in ['none', 'nan', '<na>']: return ''
-                if v_str.endswith('.0'): v_str = v_str[:-2]
-                if v_str.isdigit() and len(v_str) < 8: return v_str.zfill(8)
-                return v_str
-
-            def clean_ci_no(v):
-                v_str = str(v).strip()
-                if not v_str or v_str.lower() in ['none', 'nan', '<na>']: return ''
-                if v_str.endswith('.0'): v_str = v_str[:-2]
-                if v_str.isdigit() and len(v_str) < 7: return v_str.zfill(7)
-                return v_str
-
-            up_df['branch_code'] = up_df['branch_code'].apply(clean_branch_code)
-            existing_df['branch_code'] = existing_df['branch_code'].apply(clean_branch_code)
-            if 'br_no' in up_df.columns: up_df['br_no'] = up_df['br_no'].apply(clean_br_no)
-            if 'br_no' in existing_df.columns: existing_df['br_no'] = existing_df['br_no'].apply(clean_br_no)
-            if 'ci_no' in up_df.columns: up_df['ci_no'] = up_df['ci_no'].apply(clean_ci_no)
-            if 'ci_no' in existing_df.columns: existing_df['ci_no'] = existing_df['ci_no'].apply(clean_ci_no)
-            if 'hk_ci_no' in up_df.columns: up_df['hk_ci_no'] = up_df['hk_ci_no'].apply(clean_ci_no)
-            if 'hk_ci_no' in existing_df.columns: existing_df['hk_ci_no'] = existing_df['hk_ci_no'].apply(clean_ci_no)
-
-            for col in ["incorp_date", "hk_incorp_date", "br_ref_date", "ar_ref_date", "cessation_date", "nd2a_eff_date", "nd2a_file_date", "nd4_eff_date", "nd4_file_date", "nn6_eff_date", "nn6_file_date", "dissolution_date"]:
-                if col in up_df.columns: up_df[col] = pd.to_datetime(up_df[col], errors='coerce').dt.date
-                if col in existing_df.columns: existing_df[col] = pd.to_datetime(existing_df[col], errors='coerce').dt.date
-
-            validation_errors = []
-            for idx, row_new in up_df.iterrows():
-                excel_row = idx + 2 
-                name_en = str(row_new.get('name_en', 'Unknown')).strip()
-                place = str(row_new.get('incorp_place', '')).strip()
-                is_hk_reg = str(row_new.get('is_hk_registered', 'False')).strip().lower() in ['true', 'yes', 'y', '1']
-                
-                missing_fields = []
-                if not str(row_new.get('client_group', '')).strip(): missing_fields.append("Client Group")
-                if not name_en: missing_fields.append("English Name")
-                if not place: missing_fields.append("Place of Incorporation")
-                
-                if missing_fields:
-                    validation_errors.append(f"**Row {excel_row} ({name_en})** - Missing/Invalid fields: :red[{', '.join(missing_fields)}]")
-
-            if validation_errors:
-                st.error("🛑 **Upload Failed: Please correct the Excel file and re-upload.**")
-                for err in validation_errors:
-                    st.markdown(f"- {err}")
-            else:
-                def get_anchor(r):
-                    place = str(r.get('incorp_place', '')).strip()
-                    name = str(r.get('name_en', '')).strip()
-                    branch = clean_branch_code(r.get('branch_code', '000'))
-                    return f"NAME_{name}_BRANCH_{branch}_PLACE_{place}"
-
-                up_df['_anchor'] = up_df.apply(get_anchor, axis=1)
-                existing_df['_anchor'] = existing_df.apply(get_anchor, axis=1)
-                
-                diff_list = []
-                for _, row_new in up_df.iterrows():
-                    anchor_val = row_new['_anchor']
-                    en_name = row_new.get('name_en', 'Unknown')
-                    branch_code = clean_branch_code(row_new.get('branch_code', '000'))
-                    
-                    disp_name = en_name if branch_code == '000' else f"{en_name} [Branch: {branch_code}]"
-                    old_row = existing_df[existing_df['_anchor'] == anchor_val]
-                    
-                    if not old_row.empty:
-                        old_row = old_row.iloc[0]
-                        for col in TEMPLATE_COLS:
-                            if col == 'compliance_records': continue
-                            old_v = clean_val(old_row.get(col, ""))
-                            new_v = clean_val(row_new.get(col, ""))
-                            if old_v != new_v:
-                                clean_col_name = EXCHANGE_COL_MAPPING.get(col, col)
-                                diff_list.append({"Company": disp_name, "Field": clean_col_name, "Old Value": old_v if old_v else "N/A", "New Value": new_v if new_v else "N/A"})
-                                
-                        comp_rec_str = str(old_row.get('compliance_records', '{}'))
-                        try: rec_dict = json.loads(comp_rec_str)
-                        except: rec_dict = {}
-                        
-                        prev_br_by = 'Firm'; prev_afr_fee_by = 'Firm'; prev_es_fee_by = 'Firm'; prev_hk_ar_fee_by = 'Firm'
-                        is_bvi = str(old_row.get('incorp_place', '')) not in ['HK', ''] and not str(old_row.get('is_hk_registered', 'False')).strip().lower() in ['true', 'yes', '1']
-                        
-                        for y in report_years:
-                            y_str = str(y)
-                            y_data = rec_dict.get(y_str, {})
-                            
-                            old_ar_cr = str(y_data.get('ar_cr_status', ''))
-                            old_ar_dt = str(y_data.get('ar_date', ''))
-                            if old_ar_dt in ['None', 'nan', '<NA>']: old_ar_dt = ''
-                            
-                            old_afr_fee_by = str(y_data.get('afr_fee_by', ''))
-                            old_afr_fee_dt = str(y_data.get('afr_fee_date', ''))
-                            if old_afr_fee_dt in ['None', 'nan', '<NA>']: old_afr_fee_dt = ''
-                            
-                            old_hk_ar_fee_by = str(y_data.get('hk_ar_fee_by', ''))
-                            old_hk_ar_fee_dt = str(y_data.get('hk_ar_fee_date', ''))
-                            if old_hk_ar_fee_dt in ['None', 'nan', '<NA>']: old_hk_ar_fee_dt = ''
-                            
-                            old_es_fee_by = str(y_data.get('es_fee_by', ''))
-                            old_es_fee_dt = str(y_data.get('es_fee_date', ''))
-                            if old_es_fee_dt in ['None', 'nan', '<NA>']: old_es_fee_dt = ''
-                            
-                            old_es_dt = str(y_data.get('es_date', ''))
-                            if old_es_dt in ['None', 'nan', '<NA>']: old_es_dt = ''
-                            
-                            base_dt = get_base_date(old_row)
-                            inc_yr = base_dt.year if base_dt else None
-                            
-                            if inc_yr and y < inc_yr: old_br_by = 'N/A'
-                            else: old_br_by = y_data.get('fee_by', y_data.get('br_paid_by', prev_br_by if prev_br_by != 'N/A' else 'Firm'))
-                            prev_br_by = old_br_by
-                            
-                            old_br_dt = str(y_data.get('fee_date', y_data.get('br_date', '')))
-                            if old_br_dt in ['None', 'nan', '<NA>']: old_br_dt = ''
-                            
-                            new_br_by = str(row_new.get(f'{y} Fee Paid By', row_new.get(f'{y} BR Paid By', ''))).strip()
-                            if new_br_by == '': new_br_by = 'Firm'
-                            
-                            new_ar_cr = str(row_new.get(f'{y} AR/AFR Status', row_new.get(f'{y} AR CR Status', ''))).strip()
-                            if new_ar_cr not in ["Pending", "Processing", "Returned", "Completed", "Exempt", "Exempt (Dormant)", "Included in Agent Fee"]: new_ar_cr = "Pending"
-                            
-                            new_combo_ar_by = str(row_new.get(f'{y} AR/AFR Fee Paid By', '')).strip()
-                            if new_combo_ar_by == '': new_combo_ar_by = 'N/A'
-                            
-                            if is_bvi:
-                                new_afr_fee_by = new_combo_ar_by
-                                new_hk_ar_fee_by = 'N/A'
-                            else:
-                                new_afr_fee_by = 'N/A'
-                                new_hk_ar_fee_by = new_combo_ar_by
-                            
-                            new_es_fee_by = str(row_new.get(f'{y} ES Fee Paid By', '')).strip()
-                            if new_es_fee_by == '': new_es_fee_by = 'N/A'
-                            
-                            br_date_val = row_new.get(f'{y} Fee Paid Date', row_new.get(f'{y} BR Paid Date', row_new.get(f'{y} BR Date')))
-                            combo_ar_fee_dt_val = row_new.get(f'{y} AR/AFR Fee Paid Date', '')
-                            ar_date_val = row_new.get(f'{y} AR/AFR Filed Date', row_new.get(f'{y} AR Filed Date', row_new.get(f'{y} AR Date')))
-                            es_fee_date_val = row_new.get(f'{y} ES Fee Paid Date', '')
-                            es_date_val = row_new.get(f'{y} ES Filed Date', '')
-                            
-                            raw_br_dt = to_date(br_date_val)
-                            new_br_dt = raw_br_dt.strftime('%Y-%m-%d') if raw_br_dt else ''
-                            raw_combo_fee_dt = to_date(combo_ar_fee_dt_val)
-                            
-                            if is_bvi:
-                                new_afr_fee_dt = raw_combo_fee_dt.strftime('%Y-%m-%d') if raw_combo_fee_dt else ''
-                                new_hk_ar_fee_dt = ''
-                            else:
-                                new_afr_fee_dt = ''
-                                new_hk_ar_fee_dt = raw_combo_fee_dt.strftime('%Y-%m-%d') if raw_combo_fee_dt else ''
-                            
-                            raw_ar_dt = to_date(ar_date_val)
-                            new_ar_dt = raw_ar_dt.strftime('%Y-%m-%d') if raw_ar_dt else ''
-                            raw_es_fee_dt = to_date(es_fee_date_val)
-                            new_es_fee_dt = raw_es_fee_dt.strftime('%Y-%m-%d') if raw_es_fee_dt else ''
-                            raw_es_dt = to_date(es_date_val)
-                            new_es_dt = raw_es_dt.strftime('%Y-%m-%d') if raw_es_dt else ''
-                            
-                            if old_br_by != new_br_by: diff_list.append({"Company": disp_name, "Field": f"{y} Fee Paid By", "Old Value": old_br_by, "New Value": new_br_by})
-                            if old_br_dt != new_br_dt: diff_list.append({"Company": disp_name, "Field": f"{y} Fee Paid Date", "Old Value": old_br_dt.replace('-','/') if old_br_dt else '', "New Value": new_br_dt.replace('-','/') if new_br_dt else ''})
-                            
-                            if old_afr_fee_by != new_afr_fee_by and is_bvi: diff_list.append({"Company": disp_name, "Field": f"{y} AR/AFR Fee Paid By", "Old Value": old_afr_fee_by, "New Value": new_afr_fee_by})
-                            if old_afr_fee_dt != new_afr_fee_dt and is_bvi: diff_list.append({"Company": disp_name, "Field": f"{y} AR/AFR Fee Paid Date", "Old Value": old_afr_fee_dt.replace('-','/') if old_afr_fee_dt else '', "New Value": new_afr_fee_dt.replace('-','/') if new_afr_fee_dt else ''})
-                            
-                            if old_hk_ar_fee_by != new_hk_ar_fee_by and not is_bvi: diff_list.append({"Company": disp_name, "Field": f"{y} AR/AFR Fee Paid By", "Old Value": old_hk_ar_fee_by, "New Value": new_hk_ar_fee_by})
-                            if old_hk_ar_fee_dt != new_hk_ar_fee_dt and not is_bvi: diff_list.append({"Company": disp_name, "Field": f"{y} AR/AFR Fee Paid Date", "Old Value": old_hk_ar_fee_dt.replace('-','/') if old_hk_ar_fee_dt else '', "New Value": new_hk_ar_fee_dt.replace('-','/') if new_hk_ar_fee_dt else ''})
-                            
-                            if old_ar_dt != new_ar_dt: diff_list.append({"Company": disp_name, "Field": f"{y} AR/AFR Filed Date", "Old Value": old_ar_dt.replace('-','/') if old_ar_dt else '', "New Value": new_ar_dt.replace('-','/') if new_ar_dt else ''})
-                            if old_ar_cr != new_ar_cr: diff_list.append({"Company": disp_name, "Field": f"{y} AR/AFR Status", "Old Value": old_ar_cr, "New Value": new_ar_cr})
-                            if old_es_fee_by != new_es_fee_by: diff_list.append({"Company": disp_name, "Field": f"{y} ES Fee Paid By", "Old Value": old_es_fee_by, "New Value": new_es_fee_by})
-                            if old_es_fee_dt != new_es_fee_dt: diff_list.append({"Company": disp_name, "Field": f"{y} ES Fee Paid Date", "Old Value": old_es_fee_dt.replace('-','/') if old_es_fee_dt else '', "New Value": new_es_fee_dt.replace('-','/') if new_es_fee_dt else ''})
-                            if old_es_dt != new_es_dt: diff_list.append({"Company": disp_name, "Field": f"{y} ES Filed Date", "Old Value": old_es_dt.replace('-','/') if old_es_dt else '', "New Value": new_es_dt.replace('-','/') if new_es_dt else ''})
-                            
-                    else:
-                        diff_list.append({"Company": disp_name, "Field": "NEW RECORD", "Old Value": "N/A", "New Value": "Will be added"})
-
-                if diff_list or True: 
-                    st.subheader("🔍 Review Changes")
-                    if diff_list: st.table(pd.DataFrame(diff_list))
-                    else: st.info("No changes detected in the file. Click Sync to proceed anyway.")
-                    
-                    if st.button("🚀 Confirm & Apply Changes", key="btn_final_sync_v239"):
-                        new_comp_records = []
-                        for idx, row_new in up_df.iterrows():
-                            anchor_val = row_new['_anchor']
-                            old_row_df = existing_df[existing_df['_anchor'] == anchor_val]
-                            try: old_comp_dict = json.loads(old_row_df.iloc[0].get('compliance_records', '{}')) if not old_row_df.empty else {}
-                            except: old_comp_dict = {}
-                            if not isinstance(old_comp_dict, dict): old_comp_dict = {}
-                            
-                            base_dt = get_base_date(row_new)
-                            inc_yr = base_dt.year if base_dt else None
-                            is_bvi = str(row_new.get('incorp_place', '')) not in ['HK', ''] and not str(row_new.get('is_hk_registered', 'False')).strip().lower() in ['true', 'yes', '1']
-                            
-                            comp_dict = {}
-                            prev_br_by = 'Firm'; prev_afr_fee_by = 'Firm'; prev_es_fee_by = 'Firm'; prev_hk_ar_fee_by = 'Firm'
-                            
-                            for y in active_years:
-                                y_str = str(y)
-                                old_y_data = old_comp_dict.get(y_str, {})
-                                inv_st_pres = str(old_y_data.get('inv_status', '⏳ Pending'))
-                                inv_no_pres = str(old_y_data.get('inv_no', ''))
-                                hk_inv_st_pres = str(old_y_data.get('hk_inv_status', '⏳ Pending'))
-                                hk_inv_no_pres = str(old_y_data.get('hk_inv_no', ''))
-                                es_inv_st_pres = str(old_y_data.get('es_inv_status', '⏳ Pending'))
-                                es_inv_no_pres = str(old_y_data.get('es_inv_no', ''))
-                                
-                                raw_br_by = str(row_new.get(f'{y} Fee Paid By', row_new.get(f'{y} BR Paid By', ''))).strip()
-                                
-                                if inc_yr and y < inc_yr: br_by = 'N/A'
-                                elif inc_yr and y == inc_yr: br_by = raw_br_by if raw_br_by else 'Firm'
-                                else: br_by = raw_br_by if raw_br_by else (prev_br_by if prev_br_by != 'N/A' else 'Firm')
-                                prev_br_by = br_by
-                                
-                                new_ar_cr = str(row_new.get(f'{y} AR/AFR Status', row_new.get(f'{y} AR CR Status', ''))).strip()
-                                if new_ar_cr not in ["Pending", "Processing", "Returned", "Completed", "Exempt", "Exempt (Dormant)", "Included in Agent Fee"]: new_ar_cr = "Pending"
-                                
-                                combo_ar_by = str(row_new.get(f'{y} AR/AFR Fee Paid By', '')).strip()
-                                if combo_ar_by == '': combo_ar_by = 'N/A'
-                                
-                                if is_bvi:
-                                    afr_fee_by = combo_ar_by
-                                    hk_ar_fee_by = 'N/A'
-                                else:
-                                    afr_fee_by = 'N/A'
-                                    hk_ar_fee_by = combo_ar_by
-                                
-                                es_fee_by = str(row_new.get(f'{y} ES Fee Paid By', '')).strip()
-                                if es_fee_by == '': es_fee_by = 'N/A'
-                                
-                                new_es_st = str(row_new.get(f'{y} ES Status', '')).strip()
-                                if new_es_st not in ["Pending", "Completed", "Exempt"]: new_es_st = "Pending"
-                                
-                                br_date_val = row_new.get(f'{y} Fee Paid Date', row_new.get(f'{y} BR Paid Date', row_new.get(f'{y} BR Date')))
-                                combo_f_dt_val = row_new.get(f'{y} AR/AFR Fee Paid Date', '')
-                                ar_date_val = row_new.get(f'{y} AR/AFR Filed Date', row_new.get(f'{y} AR Filed Date', row_new.get(f'{y} AR Date')))
-                                es_fee_date_val = row_new.get(f'{y} ES Fee Paid Date', '')
-                                es_date_val = row_new.get(f'{y} ES Filed Date', '')
-                                
-                                raw_br = to_date(br_date_val)
-                                raw_combo_f = to_date(combo_f_dt_val)
-                                raw_ar = to_date(ar_date_val)
-                                raw_es_fee = to_date(es_fee_date_val)
-                                raw_es = to_date(es_date_val)
-                                
-                                if is_bvi:
-                                    raw_afr_fee = raw_combo_f
-                                    raw_hk_ar_fee = None
-                                else:
-                                    raw_afr_fee = None
-                                    raw_hk_ar_fee = raw_combo_f
-                                
-                                if inc_yr and y < inc_yr:
-                                    br_by, afr_fee_by, es_fee_by, hk_ar_fee_by = 'N/A', 'N/A', 'N/A', 'N/A'
-                                    raw_br, raw_afr_fee, raw_ar, raw_es_fee, raw_es, raw_hk_ar_fee = None, None, None, None, None, None
-                                    new_ar_cr, new_es_st = 'N/A', 'N/A'
-                                elif inc_yr and y == inc_yr:
-                                    raw_ar, raw_es = None, None
-                                    new_ar_cr, new_es_st = 'Exempt', 'Exempt'
-                                    
-                                if br_by == 'N/A': raw_br = None
-                                if afr_fee_by == 'N/A': raw_afr_fee = None
-                                if hk_ar_fee_by == 'N/A': raw_hk_ar_fee = None
-                                if es_fee_by == 'N/A': raw_es_fee = None
-                                if new_ar_cr in ['Exempt (Dormant)', 'Included in Agent Fee']: raw_ar = None
-                                
-                                if raw_ar: new_ar_cr = 'Completed'
-                                elif new_ar_cr not in ['Exempt', 'Exempt (Dormant)', 'Included in Agent Fee', 'Processing', 'Returned']: new_ar_cr = 'Pending'
-                                
-                                if raw_es: new_es_st = 'Completed'
-                                elif new_es_st != 'Exempt': new_es_st = 'Pending'
-                                    
-                                comp_dict[y_str] = {
-                                    "br_paid_by": br_by,
-                                    "br_date": raw_br.strftime('%Y-%m-%d') if raw_br else None,
-                                    "afr_fee_by": afr_fee_by,
-                                    "afr_fee_date": raw_afr_fee.strftime('%Y-%m-%d') if raw_afr_fee else None,
-                                    "hk_ar_fee_by": hk_ar_fee_by,
-                                    "hk_ar_fee_date": raw_hk_ar_fee.strftime('%Y-%m-%d') if raw_hk_ar_fee else None,
-                                    "ar_date": raw_ar.strftime('%Y-%m-%d') if raw_ar else None,
-                                    "ar_cr_status": new_ar_cr,
-                                    "es_fee_by": es_fee_by,
-                                    "es_fee_date": raw_es_fee.strftime('%Y-%m-%d') if raw_es_fee else None,
-                                    "es_date": raw_es.strftime('%Y-%m-%d') if raw_es else None,
-                                    "es_status": new_es_st,
-                                    "inv_status": inv_st_pres,
-                                    "inv_no": inv_no_pres,
-                                    "hk_inv_status": hk_inv_st_pres,
-                                    "hk_inv_no": hk_inv_no_pres,
-                                    "es_inv_status": es_inv_st_pres,
-                                    "es_inv_no": es_inv_no_pres,
-                                    "hk_agent_dl": old_y_data.get('hk_agent_dl', ''),
-                                    "agent_dl": old_y_data.get('agent_dl', ''),
-                                    "es_agent_dl": old_y_data.get('es_agent_dl', '')
-                                }
-                            new_comp_records.append(json.dumps(comp_dict))
-                            
-                        up_df['compliance_records'] = new_comp_records
-                        up_df['branch_code'] = up_df['branch_code'].apply(clean_branch_code)
-                        
-                        cols_to_drop = []
-                        for y in report_years: cols_to_drop.extend([f"{y} Fee Paid By", f"{y} Fee Paid Date", f"{y} AR/AFR Fee Paid By", f"{y} AR/AFR Fee Paid Date", f"{y} AR/AFR Filed Date", f"{y} AR/AFR Status", f"{y} ES Fee Paid By", f"{y} ES Fee Paid Date", f"{y} ES Filed Date", f"{y} BR Paid By", f"{y} BR Paid Date", f"{y} BR Date", f"{y} AR Filed Date", f"{y} AR Date", f"{y} AR CR Status", f"{y} ES Status"])
-                        up_df = up_df.drop(columns=cols_to_drop, errors='ignore')
-                        combined_df = pd.concat([existing_df, up_df]).drop_duplicates(subset=['_anchor'], keep='last')
-                        combined_df = combined_df.drop(columns=['_anchor'], errors='ignore')
-                            
-                        combined_df.to_sql('companies', engine, if_exists='replace', index=False)
-                        st.success("✅ Sync Completed!")
-                        st.balloons()
-                        st.rerun()
-        except Exception as e: st.error(f"Error: {e}")
+                    if st.button("💾 Save Manual Inline Edits", key="btn_save_inv_v240",
